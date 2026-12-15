@@ -1,0 +1,52 @@
+# Video Archive Guardian - Phase 0
+# 원칙: 실사용 방송 영상, DB, 개인 로그, 캐시, 비밀값은 절대 커밋 금지 (PRD §20.3.7)
+
+# 영상/미디어 원본 및 사본 (합성 PoC 결과물 포함)
+*.mp4
+*.mkv
+*.ts
+*.m2ts
+*.flv
+*.mov
+*.webm
+*.avi
+*.m4v
+*.wmv
+*.mp3
+*.aac
+*.wav
+*.flac
+*.mka
+*.raw
+*.y4m
+
+# 대용량 벤치마크 입력/출력 원본 (보고서 .md는 커밋)
+benchmarks/data/
+*.csv.tmp
+
+# 데이터베이스
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# 캐시/임시
+.tmp/
+cache/
+*.partial
+
+# 개인 작업 로그 (원본 경로 노출 방지)
+logs/
+
+# 비밀값
+.env
+*.key
+*.pfx
+
+# 빌드/IDE (구현 단계 대비)
+bin/
+obj/
+.vs/
+.idea/
+*.user
