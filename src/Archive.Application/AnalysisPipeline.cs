@@ -50,7 +50,8 @@ public sealed class AnalysisPipeline
                 ct(cancellation);
                 try
                 {
-                    worker.ProbeMedia(vpath, cancellation);
+                    var probeJson = worker.ProbeMedia(vpath, cancellation);
+                    MediaMetadataStore.Persist(_db, vid, probeJson); // Stage 2 완성 — 트랙·길이 근거 기록(GA-006 재료)
                 }
                 catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or MediaToolException)
                 {
