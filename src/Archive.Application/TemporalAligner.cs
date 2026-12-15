@@ -157,4 +157,54 @@ public sealed class TemporalAligner
             BEndUs: last.TimeBUs,
             OffsetUs: offset);
     }
+
+    /// <summary>
+    /// P1-011 — 정렬 결과의 움직임 분류: 드리프트(재생속도 변형)·편집(piecewise)·상수.
+    /// 드리프트 의심은 재생속도 변경 **후보**이며 자동 보존 판정 근거가 아니다(PRD §6 — 속도 변형 후보 취급).
+    /// </summary>
+    public static string ClassifyMotion(IReadOnlyList<AlignedSegment> segments, long toleranceUs)
+    {
+        if (segments.Count == 0)
+        {
+            return "none";
+        }
+        if (segments.Count == 1)
+        {
+            var s = segments[0];
+            var startOff = s.BStartUs - s.AStartUs;
+            var endOff = s.BEndUs - s.AEndUs;
+            var span = Math.Max(1, s.AEndUs - s.AStartUs);
+            // 세그먼트 내부에서 오프셋이 허용 이상 선형 변화 → 드리프트 신호(분할 전 원본 관측 기준이므로 보수 판정)
+            return Math.Abs(endOff - startOff) > toleranceUs
+                && Math.Abs(endOff - startOff) / (double)span > 0.01
+                ? "drift-suspected" : "constant";
+        }
+
+        // 다중 세그먼트: 세그먼트 간 간격이 작고 오프셋이 단조 변화하면 드리프트,
+        // 큰 간격(편집 지점)이 있으면 piecewise(편집·삭제).
+        var ordered = segments.OrderBy(s => s.AStartUs).ToList();
+        var offsets = ordered.Select(s => s.BStartUs - s.AStartUs).ToList();
+        var hasLargeGap = false;
+        var monotonic = true;
+        for (int i = 1; i < ordered.Count; i++)
+        {
+            var gap = ordered[i].AStartUs - ordered[i - 1].AEndUs;
+            if (gap > toleranceUs * 4)
+            {
+                hasLargeGap = true;
+            }
+            var delta = offsets[i] - offsets[i - 1];
+            if (Math.Abs(delta) > toleranceUs && Math.Sign(delta) != Math.Sign(offsets[1] - offsets[0]))
+            {
+                monotonic = false;
+            }
+        }
+        var allSameDirection = offsets.Zip(offsets.Skip(1), (a, b) => Math.Sign(b - a)).Distinct().Count() <= 1
+            && offsets.Select(Math.Abs).Distinct().Count() > 1;
+        if (!hasLargeGap && allSameDirection && monotonic)
+        {
+            return "drift-suspected"; // 재생속도 변형 후보 — 검증 필요, 자동 보존 근거 아님
+        }
+        return "piecewise";
+    }
 }
