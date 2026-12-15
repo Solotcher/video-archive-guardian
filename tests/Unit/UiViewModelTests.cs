@@ -18,7 +18,7 @@ public class UiViewModelTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-t060"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private ScanControlViewModel NewViewModel() =>

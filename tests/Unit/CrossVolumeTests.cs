@@ -17,7 +17,7 @@ public class CrossVolumeTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-t031"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_destRoot);
     }
 
     private (Database Db, string PlanId, string CandidatePath) Prepare(byte[] payload)

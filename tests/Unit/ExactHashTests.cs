@@ -20,7 +20,7 @@ public class ExactHashTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-t020"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private long ScanRoot()

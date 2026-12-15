@@ -15,7 +15,7 @@ public class MediaWorkerTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-t040"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private string CreateTestVideo(double seconds, int width = 160, int height = 90)

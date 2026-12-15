@@ -22,7 +22,7 @@ public class Ga005VersionTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-ga005"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private long ScanAll()

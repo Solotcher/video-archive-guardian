@@ -22,7 +22,7 @@ public class RetentionPlannerTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-t021"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_rootNormal);
     }
 
     private void ScanAll(params (string Path, bool Protected)[] roots)

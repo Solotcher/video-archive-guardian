@@ -22,7 +22,7 @@ public class Aud004VolumeTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-aud004"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private static Database NewDb() =>

@@ -22,7 +22,7 @@ public class SafeExecutorTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-t030"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     /// <summary>정상 파이프라인: 동일 내용 2파일 → 스캔 → 후보 → 계획 생성. keeper/후보 경로는 실제 plan 판정 기준으로 반환한다(이름 가정 금지).</summary>

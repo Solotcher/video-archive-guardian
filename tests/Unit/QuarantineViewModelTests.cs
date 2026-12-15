@@ -24,7 +24,7 @@ public class QuarantineViewModelTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-t061"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private (string PlanId, string KeeperPath, string CandidatePath) PreparePipeline()

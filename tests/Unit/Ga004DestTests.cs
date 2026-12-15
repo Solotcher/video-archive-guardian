@@ -25,7 +25,7 @@ public class Ga004DestTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-ga004"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private static void MklinkJunction(string linkPath, string targetPath)

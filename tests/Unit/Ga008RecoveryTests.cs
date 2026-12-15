@@ -29,7 +29,7 @@ public class Ga008RecoveryTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-ga008r"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private string PrepareAndQuarantine()

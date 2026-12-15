@@ -20,7 +20,7 @@ public class Aud005CacheTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-aud005"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private void ScanAll()

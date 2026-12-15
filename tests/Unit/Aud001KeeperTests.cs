@@ -21,7 +21,7 @@ public class Aud001KeeperTests : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-aud001"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private (Database Db, string PlanId, string KeeperPath, string CandidatePath) Prepare(byte[] payload)

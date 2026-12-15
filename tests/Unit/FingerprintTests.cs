@@ -32,7 +32,7 @@ public class FingerprintTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-t041"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private string CreateTestVideo(double seconds, int width = 160, int height = 90, int seed = 0)

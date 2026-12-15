@@ -32,7 +32,7 @@ public class Ga003SnapshotTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-ga003"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private (string PlanId, string KeeperPath, string CandidatePath) Prepare(byte[] payload)

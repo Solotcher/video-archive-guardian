@@ -24,7 +24,7 @@ public class Aud009RecoveryTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-aud009"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private (string PlanId, string CandidatePath) PrepareAndQuarantine()

@@ -21,7 +21,7 @@ public class Aud002MinCopiesTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-aud002"), recursive: true); } catch { }
+        TestTemp.RemoveOwn(_root);
     }
 
     private PlanDraft PlanOf(int copies, int minCopies)
