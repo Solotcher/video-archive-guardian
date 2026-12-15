@@ -249,6 +249,11 @@ public sealed class SafeExecutor
             op.Parameters.AddWithValue("$dst", destPath);
             op.Parameters.AddWithValue("$fid", evidence.FileId);
             op.Parameters.AddWithValue("$hash", evidence.Sha256);
+            if (!File.Exists(evidence.OriginalPath))
+            {
+                // RGA-004 — 검증과 저널 사이 파일이 소실(경쟁) — 다른 실행이 이미 처리했다
+                throw new InvalidOperationException("실행 중 파일이 소실되었습니다 — 경쟁 감지(RGA-004).");
+            }
             op.Parameters.AddWithValue("$size", new FileInfo(evidence.OriginalPath).Length);
             try
             {

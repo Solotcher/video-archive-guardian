@@ -310,12 +310,15 @@ public sealed class Recovery
         }
 
         // GA-008 — 동일 복구의 중복 실행·경쟁 방어: 조건부 갱신으로 예약을 획득한다(원자적).
+        using var tx = _db.Connection.BeginTransaction(System.Data.IsolationLevel.Serializable);
         using (var res = _db.Connection.CreateCommand())
         {
+            res.Transaction = tx;
             res.CommandText = "UPDATE quarantine SET state = 'RESTORING' WHERE quarantine_id = $id AND state = 'COMMITTED';";
             res.Parameters.AddWithValue("$id", quarantineId);
             if (res.ExecuteNonQuery() == 0)
             {
+                tx.Rollback();
                 throw new InvalidOperationException("이미 복구가 진행 중입니다 — 원자적 예약 충돌(GA-008).");
             }
         }
@@ -385,7 +388,7 @@ public sealed class Recovery
             }
 
             // GA-008 — 작업 상태와 quarantine 상태를 동일 트랜잭션으로 확정한다.
-            using var tx = _db.Connection.BeginTransaction();
+            // RGA-004 — 외부 BEGIN IMMEDIATE 트랜잭션에 상태 확정을 포함시킨다(중첩 BEGIN 금지).
             using (var op = _db.Connection.CreateCommand())
             {
                 op.Transaction = tx;
