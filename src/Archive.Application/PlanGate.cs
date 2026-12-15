@@ -364,6 +364,53 @@ public sealed class PlanGate
         });
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
     }
+
+    /// <summary>
+    /// RGA-005 — 승인 시점 기록된 보호·백업 정책과 현재 상태를 대조한다.
+    /// 계획 기록이 불명확(NULL)하거나 roots의 현재 보호·백업 상태와 다르면 fail closed.
+    /// </summary>
+    public void VerifyPolicyUnchanged(string planId, string versionId, ExecutionEvidence evidence)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT pi.protected_root, pi.backup_role
+            FROM plan_items pi
+            WHERE pi.plan_id = $p AND pi.candidate_version = $v LIMIT 1;
+            """;
+        cmd.Parameters.AddWithValue("$p", planId);
+        cmd.Parameters.AddWithValue("$v", versionId);
+        using var r = cmd.ExecuteReader();
+        if (!r.Read() || r.IsDBNull(0) || r.IsDBNull(1))
+        {
+            throw new InvalidOperationException("보호 정책이 불명확합니다 — fail closed(RGA-005).");
+        }
+        var planProtected = (long)r[0] != 0;
+        var planBackup = (long)r[1] != 0;
+        r.Close();
+
+        // 현재 roots 상태(모든 online 경로 기준 — alias 전수 검사)
+        using var cur = _db.Connection.CreateCommand();
+        cur.CommandText = """
+            SELECT COALESCE(r.protected, 0), COALESCE(r.backup_policy, 0)
+            FROM paths p
+            JOIN roots r ON r.root_id = p.root_id
+            WHERE p.file_id = $fid AND p.online = 1
+            """;
+        cur.Parameters.AddWithValue("$fid", evidence.FileId);
+        using var cr = cur.ExecuteReader();
+        if (!cr.Read())
+        {
+            throw new InvalidOperationException("경로 정보가 소실되어 보호 정책을 확인할 수 없습니다 — fail closed(RGA-005).");
+        }
+        var curProtected = (long)cr[0] != 0;
+        var curBackup = (long)cr[1] != 0;
+
+        if (curProtected != planProtected || curBackup != planBackup)
+        {
+            throw new InvalidOperationException(
+                $"보호·백업 정책이 승인 후 변경되었습니다 — 실행 거부(RGA-005): protected {planProtected}→{curProtected}, backup {planBackup}→{curBackup}");
+        }
+    }
 }
 
 /// <summary>

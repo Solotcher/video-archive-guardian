@@ -50,6 +50,7 @@ public sealed class SafeExecutor
         _gate.RequireNotExecuted(planId, versionId);
         var evidence = _gate.LoadEvidence(versionId);
         _gate.VerifyExpectedState(planId, versionId, evidence);
+        _gate.VerifyPolicyUnchanged(planId, versionId, evidence); // RGA-005 — 보호·백업 정책 재검증
 
         // ---- AUD-004 게이트: 볼륨 일련번호 기반 same-volume 검증 + 격이 루트 재유입 방지 ----
         _volumeGate.RequireSameVolume(evidence.OriginalPath, quarantineRoot);
@@ -77,7 +78,7 @@ public sealed class SafeExecutor
         InsertJournal(opId, quarantineId, planId, itemId, evidence, destPath);
         MarkPlanItemState(planId, versionId, "EXECUTING");
 
-        var outcome = RunPhases(opId, quarantineId, versionId, evidence.OriginalPath, destPath, evidence.Sha256, evidence.FsFileId, keepers, ct);
+        var outcome = RunPhases(opId, quarantineId, planId, versionId, evidence.OriginalPath, destPath, evidence.Sha256, evidence.FsFileId, keepers, ct);
         if (outcome.Success)
         {
             MarkPlanItemExecuted(planId, versionId);
@@ -86,10 +87,11 @@ public sealed class SafeExecutor
     }
 
     private (string Phase, bool Success, string? Error) RunPhases(
-        string opId, string quarantineId, string versionId, string sourcePath, string destPath, string expectedHash,
+        string opId, string quarantineId, string planId, string versionId, string sourcePath, string destPath, string expectedHash,
         string? expectedFsFileId, IReadOnlyList<(string VersionId, string Path)> keepers, CancellationToken ct)
     {
         FileStream? sourceHandle = null;
+        var validKeeperFsIds = new HashSet<string>(); // RGA-004 - 유효 keeper의 서로 다른 파일 객체 수
         var keeperHandles = new List<FileStream>(); // RGA-001 — keeper 잠금을 저널 확정까지 유지
         try
         {
@@ -113,6 +115,10 @@ public sealed class SafeExecutor
                 }
                 // GA-002 — keeper 열린 핸들 파일 객체 신원과 DB 기록 대조
                 var keeperFsId = ExactHasher.GetFsFileId(keeperPath);
+                if (!string.IsNullOrEmpty(keeperFsId))
+                {
+                    validKeeperFsIds.Add(keeperFsId); // RGA-004 — 유효 keeper의 distinct 파일 객체
+                }
                 var keeperDbFsId = _gate.FsFileIdOf(keeperVersion);
                 if (keeperFsId is not null && keeperDbFsId is not null && keeperFsId != keeperDbFsId)
                 {
@@ -126,6 +132,23 @@ public sealed class SafeExecutor
             }
                 // RGA-001 - keeper verification boundary hook (test observation: handle must still be held here)
                 OnKeeperVerifiedForTest?.Invoke();
+
+            // RGA-004 — 실행 직전 독립적인 유효 keeper 수(distinct 파일 객체)를 MinCopies와 대조한다.
+            // alias(hardlink)가 같은 객체를 이중 계산하지 않도록 fs_file_id 기준으로 센다.
+            var reserveState = GetReserveState(planId, versionId);
+            if (reserveState is not null)
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(reserveState, "MINCOPIES=(\\d+)");
+                if (m.Success && int.TryParse(m.Groups[1].Value, out var requiredCopies))
+                {
+                    var validDistinct = validKeeperFsIds.Count(id => !string.IsNullOrEmpty(id));
+                    if (validDistinct < requiredCopies)
+                    {
+                        throw new InvalidDataException(
+                            $"유효 keeper 수가 MinCopies 미달 — 격리 중단(RGA-004): {validDistinct}/{requiredCopies}");
+                    }
+                }
+            }
 
             // (2) source: 쓰기 잠금 획득 — 검증부터 이동(renamed)까지 핸들을 유지해 TOCTOU 방어.
             sourceHandle = ExactHasher.OpenLockedRead(sourcePath);
@@ -194,6 +217,20 @@ public sealed class SafeExecutor
 
     // ---- 저널·DB 헬퍼 ----
 
+    /// <summary>RGA-004 — 계획에 기록된 reserve_state(MinCopies 등) 조회.</summary>
+    private string? GetReserveState(string planId, string versionId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT pd.reserve_state FROM plan_dependencies pd
+            JOIN plan_items pi ON pi.item_id = pd.item_id
+            WHERE pi.plan_id = $p AND pi.candidate_version = $v LIMIT 1;
+            """;
+        cmd.Parameters.AddWithValue("$p", planId);
+        cmd.Parameters.AddWithValue("$v", versionId);
+        return cmd.ExecuteScalar() as string;
+    }
+
     private void InsertJournal(
         string opId, string quarantineId, string planId, int itemId,
         PlanGate.ExecutionEvidence evidence, string destPath)
@@ -217,10 +254,15 @@ public sealed class SafeExecutor
             {
                 op.ExecuteNonQuery();
             }
-            catch (SqliteException ex) when (ex.SqliteErrorCode == 19) // SQLITE_CONSTRAINT — ux_operations_item
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19) // SQLITE_CONSTRAINT
             {
-                // GA-003 — RequireNotExecuted 조회와 INSERT 사이 경쟁 제거: DB 고유 제약이 최종 방어선.
-                throw new InvalidOperationException("이미 실행 예약된 계획 항목입니다 — 원자적 실행 예약 충돌(GA-003).", ex);
+                // GA-003/RGA-004 — 조회와 INSERT 사이 경쟁 제거: DB 고유 제약이 최종 방어선.
+                var isCrossPlan = ex.Message.Contains("operations.source_path", StringComparison.Ordinal); // RGA-004 활성 소스 인덱스
+                throw new InvalidOperationException(
+                    isCrossPlan
+                        ? "다른 계획에서 예약·실행 중인 파일입니다 — 계획 간 중복 실행 차단(RGA-004)."
+                        : "이미 실행 예약된 계획 항목입니다 — 원자적 실행 예약 충돌(GA-003).",
+                    ex);
             }
         }
         using (var q = _db.Connection.CreateCommand())

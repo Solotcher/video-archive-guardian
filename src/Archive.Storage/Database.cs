@@ -83,6 +83,26 @@ public sealed class Database : IDisposable
             }
         }
 
+        // RGA-005 — 계획 시점 보호·백업 정책 기록(실행 시 현재 값과 대조)
+        foreach (var (colName, ddl) in new[] { ("protected_root", "ALTER TABLE plan_items ADD COLUMN protected_root INTEGER;"), ("backup_role", "ALTER TABLE plan_items ADD COLUMN backup_role INTEGER;") })
+        {
+            using var col3 = _connection.CreateCommand();
+            col3.Transaction = tx;
+            col3.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('plan_items') WHERE name = '{colName}';";
+            if ((long)(col3.ExecuteScalar() ?? 0L) == 0)
+            {
+                Exec(_connection, ddl, tx);
+            }
+        }
+
+        // RGA-004 — 활성 operation의 source_path 부분 고유 인덱스: 타 계획이 같은 파일을
+        // 동시에 예약·실행하는 것을 DB 차원에서 차단한다(완료된 작업은 제외).
+        Exec(_connection, """
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_operations_active_source
+            ON operations(source_path) WHERE source_path IS NOT NULL
+              AND phase NOT IN ('COMMITTED','RESTORED','RESTORE_DONE','RESTORE_ABORTED','RESTORE_FAILED');
+            """, tx);
+
         // GA-003 — 실행 예약 원자화: 동일 plan_item에 대한 operation 이중 생성을 DB 차원에서 차단
         Exec(_connection, """
             CREATE UNIQUE INDEX IF NOT EXISTS ux_operations_item

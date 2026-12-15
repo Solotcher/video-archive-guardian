@@ -203,8 +203,8 @@ public sealed class RetentionPlanner
             cmd.Transaction = tx;
             cmd.CommandText = """
                 INSERT INTO plan_items(plan_id, candidate_version, action, reason_code, state,
-                    expected_path, expected_id, expected_hash)
-                VALUES ($p, $v, $a, $rc, 'PROPOSED', $ep, $ei, $eh);
+                    expected_path, expected_id, expected_hash, protected_root, backup_role)
+                VALUES ($p, $v, $a, $rc, 'PROPOSED', $ep, $ei, $eh, $pr, $br);
                 """;
             cmd.Parameters.AddWithValue("$p", planId);
             cmd.Parameters.AddWithValue("$v", item.VersionId);
@@ -214,6 +214,8 @@ public sealed class RetentionPlanner
             cmd.Parameters.AddWithValue("$ei", item.FileId);
             var sha = GetShaOf(item.VersionId);
             cmd.Parameters.AddWithValue("$eh", (object?)sha ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("$pr", item.ProtectedRoot ? 1 : 0); // RGA-005 — 계획 시점 보호·백업 정책 기록
+            cmd.Parameters.AddWithValue("$br", item.BackupRole ? 1 : 0);
             cmd.ExecuteNonQuery();
 
             using var last = _db.Connection.CreateCommand();
