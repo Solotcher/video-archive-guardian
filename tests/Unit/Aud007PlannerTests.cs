@@ -20,7 +20,7 @@ public class Aud007PlannerTests
                 UniqueObservedIntervals: [],
                 UnknownIntervals: [],
                 4 * 3600 * Us, 1.0, VerifiedCoverageRatio: 1.0),
-            tracks, quality ?? new QualityComparison(QualityVerdict.SuperiorB, 0, 2, 0));
+            tracks, quality ?? new QualityComparison(QualityVerdict.SuperiorB, 0, 2, 0), UpscaleVerdict.PlausibleNative);
 
     [Fact]
     public void AUD007_트랙_Unknown은_격이_후보가_될_수_없다()

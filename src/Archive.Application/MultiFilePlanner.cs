@@ -50,10 +50,12 @@ public sealed class MultiFilePlanner
             var candidate = group.Key;
             var outcomes = group.Select(r => Judge(r, keeperSet)).ToList();
 
-            // 하나라도 격리 가능하면 격리 후보(유리한 직접 증거 우선), 아니면 가장 보수적인 상태
-            if (outcomes.Any(o => o.Decision == PlanDecision.QuarantineCandidate))
+            // RGA-008 — 상충하는 관계 결과를 유리한 하나로 덮지 않는다:
+            // 하나라도 Conflict(격리 불가 근거)면 Quarantine으로 승격하지 않는다.
+            if (outcomes.Any(o => o.Decision == PlanDecision.Conflict))
             {
-                SetDecision(decisions, reasons, candidate, PlanDecision.QuarantineCandidate, "CONTENT_MATCH");
+                SetDecision(decisions, reasons, candidate, PlanDecision.Conflict,
+                    outcomes.First(o => o.Decision == PlanDecision.Conflict).ReasonCode);
             }
             else if (outcomes.Any(o => o.Decision == PlanDecision.Hold))
             {
@@ -62,8 +64,7 @@ public sealed class MultiFilePlanner
             }
             else
             {
-                SetDecision(decisions, reasons, candidate, PlanDecision.Conflict,
-                    outcomes.First().ReasonCode);
+                SetDecision(decisions, reasons, candidate, PlanDecision.QuarantineCandidate, "CONTENT_MATCH");
             }
         }
 
@@ -115,9 +116,10 @@ public sealed class MultiFilePlanner
         {
             return (PlanDecision.Conflict, "UNIQUE_OBSERVED");
         }
-        // GA-006 — 실제 보존 여부는 VerifiedIntervals 합집합 기준으로 판단한다.
-        // 후보 일치 구간을 정밀 검증 구간으로 해석하지 않는다 — 정밀 검증 미수행 시 안전한 상태는 Hold.
-        if (r.Coverage.VerifiedCoverageRatio is null || r.Coverage.VerifiedCoverageRatio < 1.0)
+        // RGA-008 — VerifiedIntervals **합집합을 직접 계산**해 영상 길이와 대조한다.
+        // 전달받은 VerifiedCoverageRatio 숫자는 신뢰하지 않는다(허위 표기 가능).
+        var verifiedUs = r.Coverage.VerifiedIntervals.Sum(i => i.LengthUs);
+        if (r.TotalLengthUs <= 0 || verifiedUs < r.TotalLengthUs)
         {
             return (PlanDecision.Hold, "VERIFICATION_PENDING");
         }
@@ -126,6 +128,7 @@ public sealed class MultiFilePlanner
         {
             return (PlanDecision.Conflict, "UNIQUE_VIDEO");
         }
+
         // 트랙 보존 (INV-02·AUD-007) — 정보 없으면 Hold(fail closed)
         if (r.Tracks is null)
         {
@@ -163,7 +166,19 @@ public sealed class MultiFilePlanner
         {
             return (PlanDecision.Hold, "UPSCALE_UNKNOWN");
         }
-        return r.Quality.Verdict switch
+        // RGA-008 — 업스케일 미평가(null)는 안전하게 Hold한다(격리 후보 승격 금지).
+        if (r.Upscale is null)
+        {
+            return (PlanDecision.Hold, "UPSCALE_UNASSESSED");
+        }        // RGA-008 — 업스케일 판정 전달: 의심은 REVIEW(Conflict), 평가했으나 불명이면 Hold.
+        if (r.Upscale == UpscaleVerdict.Suspected)
+        {
+            return (PlanDecision.Conflict, "UPSCALE_SUSPECTED");
+        }
+        if (r.Upscale == UpscaleVerdict.Unknown)
+        {
+            return (PlanDecision.Hold, "UPSCALE_UNKNOWN");
+        }        return r.Quality.Verdict switch
         {
             QualityVerdict.SuperiorB => (PlanDecision.QuarantineCandidate, "CONTENT_MATCH"), // keeper 우위
             QualityVerdict.Tie => (PlanDecision.QuarantineCandidate, "CONTENT_MATCH"),       // 동등

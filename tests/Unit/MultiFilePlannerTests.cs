@@ -38,7 +38,7 @@ public class MultiFilePlannerTests
         new(candidate, keeper, totalUs,
             coverage ?? FullCoverage(totalUs),
             tracks ?? SameTracks(),
-            quality ?? new QualityComparison(QualityVerdict.SuperiorB, 0, 2, 0)); // keeper 우위 기본
+            quality ?? new QualityComparison(QualityVerdict.SuperiorB, 0, 2, 0), UpscaleVerdict.PlausibleNative); // keeper 우위 기본
 
     [Fact]
     public void full_coverage_동일트랙_keeper_우위면_후보는_격리_가능이다()
@@ -119,7 +119,7 @@ public class MultiFilePlannerTests
         // Evidence 헬퍼는 기본 품질을 채우므로, 품질 증거 없음 케이스는 직접 생성
         var relationships = new[]
         {
-            new RelationshipEvidence("B", "A", 4 * 3600 * Us, FullCoverage(4 * 3600 * Us), SameTracks(), null),
+            new RelationshipEvidence("B", "A", 4 * 3600 * Us, FullCoverage(4 * 3600 * Us), SameTracks(), null, UpscaleVerdict.PlausibleNative),
         };
         var plan = new MultiFilePlanner().BuildPlan(relationships, ["A"]);
         Assert.Equal((PlanDecision.Hold, "INSUFFICIENT_EVIDENCE"),
@@ -157,7 +157,8 @@ public class MultiFilePlannerTests
         };
         var plan = new MultiFilePlanner().BuildPlan(relationships, ["A", "C"]);
 
-        Assert.Equal(PlanDecision.QuarantineCandidate, plan.Items.Single(i => i.VersionId == "B").Decision);
+        // RGA-008 — 상충하는 관계(Hold)를 유리한 관계(통과)로 덮지 않는다 → Hold
+        Assert.Equal(PlanDecision.Hold, plan.Items.Single(i => i.VersionId == "B").Decision);
     }
 
     [Fact]
