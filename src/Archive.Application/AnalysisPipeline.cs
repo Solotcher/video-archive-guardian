@@ -36,21 +36,29 @@ public sealed class AnalysisPipeline
         ct(cancellation);
         new ExactCandidateFinder(_db).FindCandidates(cancellation);
 
+        // P1-013 — Stage 2(메타데이터·트랙 추출): Balanced/Deep에서 시도. 파일 단위 실패는 집계하고 지속한다.
+        var worker = new MediaWorker();
+        if (mode != AnalysisMode.Quick)
+        {
+            foreach (var (vid, vpath) in CurrentTargets())
+            {
+                ct(cancellation);
+                try
+                {
+                    worker.ProbeMedia(vpath, cancellation);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or MediaToolException)
+                {
+                    failed++;
+                }
+            }
+        }
+
         // P1-013 — Stage 5(영상 지문 생성): Balanced/Deep에서 시도. 파일 단위 실패는 집계하고 지속한다.
         if (mode != AnalysisMode.Quick)
         {
-            var fingerprinter = new VisualFingerprinter(_db, new MediaWorker());
-            using var vcmd = _db.Connection.CreateCommand();
-            vcmd.CommandText = """
-                SELECT f.current_version, p.original_path FROM files f
-                JOIN paths p ON p.file_id = f.file_id AND p.online = 1;
-                """;
-            var targets = new List<(string VersionId, string Path)>();
-            using (var vr = vcmd.ExecuteReader())
-            {
-                while (vr.Read()) { targets.Add((vr.GetString(0), vr.GetString(1))); }
-            }
-            foreach (var (vid, vpath) in targets)
+            var fingerprinter = new VisualFingerprinter(_db, worker);
+            foreach (var (vid, vpath) in CurrentTargets())
             {
                 ct(cancellation);
                 try
@@ -106,6 +114,23 @@ public sealed class AnalysisPipeline
             .ToList();
 
         return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: failed);
+    }
+
+    /// <summary>P1-013 — 현재 버전과 online 경로 목록(Stage 2·5 대상).</summary>
+    private List<(string VersionId, string Path)> CurrentTargets()
+    {
+        var targets = new List<(string VersionId, string Path)>();
+        using var vcmd = _db.Connection.CreateCommand();
+        vcmd.CommandText = """
+            SELECT f.current_version, p.original_path FROM files f
+            JOIN paths p ON p.file_id = f.file_id AND p.online = 1;
+            """;
+        using var vr = vcmd.ExecuteReader();
+        while (vr.Read())
+        {
+            targets.Add((vr.GetString(0), vr.GetString(1)));
+        }
+        return targets;
     }
 
     private static void ct(CancellationToken token) => token.ThrowIfCancellationRequested();

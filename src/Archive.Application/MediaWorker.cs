@@ -38,6 +38,21 @@ public sealed class MediaWorker
     }
 
     /// <summary>ffmpeg -version 파싱 (PRD M06: 버전·build probe). 예: "9.0.1-full_build-www.gyan.dev".</summary>
+    /// <summary>P1-013 Stage 2 — ffprobe로 파일 메타데이터(format+streams JSON)를 조회한다. 실패는 MediaToolException.</summary>
+    public string ProbeMedia(string mediaPath, CancellationToken ct = default)
+    {
+        var probePath = _ffmpegPath.Replace("ffmpeg", "ffprobe", StringComparison.OrdinalIgnoreCase);
+        var (stdout, stderr) = Run(probePath,
+            ["-v", "error", "-show_format", "-show_streams", "-of", "json", mediaPath],
+            maxOutputBytes: 512 * 1024, ct);
+        var json = System.Text.Encoding.UTF8.GetString(stdout);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            throw new MediaToolException($"ffprobe 결과가 비어 있습니다: {mediaPath}\n{stderr}");
+        }
+        return json;
+    }
+
     public string ProbeFfmpeg(CancellationToken ct = default)
     {
         var (raw, _) = Run(_ffmpegPath, ["-version"], maxOutputBytes: 64 * 1024, ct);
