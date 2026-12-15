@@ -99,13 +99,14 @@ public class RetentionPlannerTests : IDisposable
         ScanAll((_rootBackup, false), (_rootNormal, false));
         MarkBackupRoot(_rootBackup);
 
-        // 복제 3 > MinCopies 2 → backup이 keeper, 일반 2개 격리 후보
+        // AUD-002: 복제 3개, MinCopies 2 → 격리 후 남는 복제 2개 유지 → 격리 후보는 1개뿐
         var plan = new RetentionPlanner(_db, new RetentionPolicy(MinCopies: 2)).CreateExactDryRunPlan();
         var keeperItems = plan.Items.Where(i => i.Action == PlanItemAction.Keep).ToList();
         var quarantined = plan.Items.Count(i => i.Action == PlanItemAction.QuarantineCandidate);
 
         Assert.Contains(keeperItems, i => i.BackupRole && i.ReasonCode == "PROTECTED");
-        Assert.Equal(2, quarantined);
+        Assert.Equal(1, quarantined); // AUD-002 — keeper 제외 2개가 MinCopies로 보존됨
+        Assert.Equal(2, keeperItems.Count);
     }
 
     [Fact]

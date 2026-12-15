@@ -10,7 +10,7 @@
 | 작업 ID | 항목 | 대상 | 검증 조건(요약) | 상태 |
 |---|---|---|---|---|
 | AUD-001 | Keeper 재검증·TOCTOU 방어 | SafeExecutor, CrossVolumeCopier | keeper 신원·SHA-256 재검증, 파일 공유 잠금, 검증↔이동 사이 변경 방어, fail closed, 캐시 해시 임의 확정 금지 | **완료** (CP-024, TDD RED 4/6 재현→GREEN, 테스트 154/154) |
-| AUD-002 | 최소 복제 수 정책 | RetentionPlanner | 격리 후 남는 독립 복제 ≥ MinCopies, 하드링크 미산입, 오프라인·손상 제외, 실행 직전 재확인 | 미착수 |
+| AUD-002 | 최소 복제 수 정책 | RetentionPlanner | 격리 후 남는 독립 복제 ≥ MinCopies, 하드링크 미산입, 오프라인·손상 제외, 실행 직전 재확인 | **완료** (격리 수 = members−MinCopies로 제한, 하드링크 단일 version 수렴 확인, TDD RED 2/4 재현→GREEN, 테스트 158/158 — 실행 직전 재확인은 AUD-001 keeper lock+해시 검증으로 부분 충족, 남은 부분 AUD-003과 연계) |
 | AUD-003 | 승인 계획 무결성·실행 권한 | RetentionPlanner, SafeExecutor, CrossVolumeCopier, QuarantineViewModel | 불변 스냅샷, canonical digest 재계산, DB 대조, FileId·경로·Action·해시 검증, 우회 호출 방어, 재사용 방지, protected 재검증 | 미착수 |
 | AUD-004 | 동일/교차 볼륨 분리 | SafeExecutor, CrossVolumeCopier | 볼륨 ID 기반 판단, junction·mount 우회 방어, 교차 볼륨은 검증 복사+원본 유지, 여유 공간 확인, 격리 디렉터리 스캔 제외 | 미착수 |
 | AUD-005 | 파일 버전·캐시 무결성 | ExactCandidateFinder, Scanner, DatabaseSchema | 현재 버전만 후보 대상, 과거 버전 해시 오기록 방지, 신원 대응 검증, 분석 중 변경 금지, 경로 임시 ID 구분, 오래된 edge 무효화 | 미착수 |

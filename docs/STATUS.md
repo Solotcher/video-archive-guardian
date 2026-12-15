@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: AUD-002 (next.md — 최소 복제 수 정책 수정)
-state: IN_PROGRESS (감사 보완 STEP 01 — AUD-001 완료)
+active_task: AUD-003 (next.md — 승인 계획 무결성 및 실행 권한)
+state: IN_PROGRESS (감사 보완 STEP 01 — AUD-002 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-024 — AUD-001 커밋)
-last_completed_task: AUD-001 — keeper 쓰기 잠금(FileShare.Read|Delete)·실해시 재검증·캐시 대조, source 잠금 유지 TOCTOU 방어(잠금 핸들로 rename+재검증), CrossVolume 동일 적용 — TDD(재현 4/6 실패 실측→GREEN), 테스트 154개 전부 통과
-changed_files: src/Archive.Application/SafeExecutor.cs, src/Archive.Application/CrossVolumeCopier.cs, src/Archive.Application/ExactHasher.cs, tests/Unit/Aud001KeeperTests.cs, docs/audit/AUDIT-001.md, docs/checkpoints/CP-024-aud001.md, docs/STATUS.md
+checkpoint_commit: (CP-025 — AUD-002 커밋)
+last_completed_task: AUD-002 — 격리 수 = members−MinCopies 제한(남는 독립 복제≥MinCopies), 하드링크 단일 version 수렴 확인, T021 테스트 기대치 감사 정책 반영 수정 — TDD(RED 2/4 재현→GREEN), 테스트 158개 전부 통과
+changed_files: src/Archive.Application/RetentionPlanner.cs, tests/Unit/Aud002MinCopiesTests.cs, tests/Unit/RetentionPlannerTests.cs, docs/audit/AUDIT-001.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: Phase 1 전체 완료 — 사용자 검토 대기. 후속 과제: PDQ C++ 어댑터(ADR-0003 1차 지문 교체), 24h soak 실측, clean VM 검증, 릴리스 배포(LGPL FFmpeg 빌드 교체 승인)
-next_task: (사용자 결정 대기)
+resume_from_exact_step: AUD-003 착수 — 승인 계획 무결성(불변 스냅샷·canonical digest 재계산·DB 대조·FileId/경로/Action/해시 검증·우회 호출 방어·재사용 방지 — TDD 재현 테스트 선행)
+next_task: AUD-003 → AUD-004 (동일/교차 볼륨 분리)
 ```
 
 ## Phase 0 진행 현황

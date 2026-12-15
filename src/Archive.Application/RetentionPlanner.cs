@@ -95,13 +95,16 @@ public sealed class RetentionPlanner
                 ?? protectedMembers.FirstOrDefault()
                 ?? ordinary.FirstOrDefault();
 
-            // 게이트: 격리 후 남는 복제 수(members-1)가 최소 복제를 충족하지 못하면 격리 후보 0 (INV-07)
-            if (keeper is null || members.Count <= _policy.MinCopies)
+            // 게이트(AUD-002): **격리 계획 전체 적용 후 남는 독립 복제 수 ≥ MinCopies**.
+            // 격리 가능 수 = members.Count − MinCopies (keeper + 남는 복제 MinCopies−1이 보존됨 — INV-07).
+            var quarantineLimit = members.Count - _policy.MinCopies;
+            if (keeper is null || quarantineLimit <= 0)
             {
                 items.AddRange(members.Select(m => Item(m, PlanItemAction.Keep, "BACKUP_POLICY")));
                 continue;
             }
 
+            var quarantined = 0;
             foreach (var m in members)
             {
                 if (m == keeper)
@@ -112,9 +115,14 @@ public sealed class RetentionPlanner
                 {
                     items.Add(Item(m, PlanItemAction.Keep, "PROTECTED")); // 보호 파일은 격리 불가
                 }
+                else if (quarantined < quarantineLimit)
+                {
+                    quarantined++;
+                    items.Add(Item(m, PlanItemAction.QuarantineCandidate, "EXACT_MATCH")); // E5 직접 증거만
+                }
                 else
                 {
-                    items.Add(Item(m, PlanItemAction.QuarantineCandidate, "EXACT_MATCH")); // E5 직접 증거만
+                    items.Add(Item(m, PlanItemAction.Keep, "BACKUP_POLICY")); // 최소 복제 보존 — 격리 초과분
                 }
             }
         }
