@@ -79,10 +79,45 @@ public sealed class Scanner
             AttributesToSkip = FileAttributes.ReparsePoint, // junction/symlink 순환 차단
         };
 
+        // GA-004 — 전체 드라이브 스캔 시나리오 대비 격이 제외 정책:
+        // (a) partial 파일(복사 중 조각)은 불완전 콘텐츠이므로 분석 금지,
+        // (b) 과거 계획의 격이 목적지 루트 하위는 분석 대상에서 제외(격이 파일 재유입 방지).
+        var destRoots = new List<string>();
+        using (var destCmd = _db.Connection.CreateCommand())
+        {
+            destCmd.CommandText = "SELECT DISTINCT destination_root FROM plans WHERE destination_root IS NOT NULL;";
+            using var dr = destCmd.ExecuteReader();
+            while (dr.Read())
+            {
+                destRoots.Add(dr.GetString(0));
+            }
+        }
+
         foreach (var entryPath in Directory.EnumerateFileSystemEntries(rootPath, "*", options))
         {
             var info = new FileInfo(entryPath);
             if (info.Attributes.HasFlag(FileAttributes.Directory))
+            {
+                continue;
+            }
+            // GA-004 — partial 파일 제외
+            if (entryPath.EndsWith(".partial", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            // GA-004 — 등록된 격이 목적지 하위 제외
+            var normalizedEntry = entryPath.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            var isUnderDestRoot = false;
+            foreach (var dest in destRoots)
+            {
+                var destNorm = dest.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (normalizedEntry.StartsWith(destNorm, StringComparison.OrdinalIgnoreCase))
+                {
+                    isUnderDestRoot = true;
+                    break;
+                }
+            }
+            if (isUnderDestRoot)
             {
                 continue;
             }

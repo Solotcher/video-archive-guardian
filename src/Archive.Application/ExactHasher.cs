@@ -33,6 +33,9 @@ public static class ExactHasher
         return id is { } v ? $"vol{v.VolumeSerial:x16}-{v.Low:x16}{v.High:x16}" : null;
     }
 
+    /// <summary>감사 GA-004 — junction·symlink·mount를 해석한 실제 경로. 해석 실패(null)는 호출자가 보수적으로 거부.</summary>
+    public static string? GetRealPath(string path) => NativeFileId.GetRealPath(path);
+
     public static PartialHashResult ComputePartial(string path, PartialHashSpec spec, CancellationToken ct = default)
     {
         using var stream = OpenReadShared(path);

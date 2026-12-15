@@ -134,6 +134,8 @@ public sealed class SafeExecutor
 
             // ---- RENAME_INTENT → RENAMED (no replace, same volume — 잠금 핸들 유지) ----
             SetPhase(opId, "RENAME_INTENT");
+            // GA-004 — 게이트 통과 이후 목적지가 junction 등으로 교체되었을 수 있다: rename 직전 재검증
+            _destGate.RequireDestOutsideScanRoots(Path.GetDirectoryName(destPath)!);
             File.Move(sourcePath, destPath, overwrite: false);
             SetPhase(opId, "RENAMED");
 

@@ -192,6 +192,7 @@ SafeExecutor 및 CrossVolumeCopier는 반환된 모든 keeper를 현재 후보�
 - 구버전 DB 마이그레이션 및 기존 데이터 보존.
 
 **상태: 완료 (2026-12-16)** — PlanGate.RecomputeApprovalSnapshot(스키마 v2: 스키마 버전·PlanId·정책/MinCopies·항목별 version/action/reason/path/fileId/sha/size/fsFileId·keeper 의존·목적지·mode·TTL의 결정적 JSON SHA-256), QuarantineViewModel.Approve 3인자(만료 24h·destination_root·스냅샷 digest 기록, KEEP 즉시 EXECUTED), RequireApproved 만료 검사, RequireExecutableCandidate 현재 버전 금지, VerifyExpectedState(소실·경로·해시 — 현재 버전 sha 포함), LoadEvidence 보호 alias 검토, ux_operations_item 고유 인덱스로 원자적 실행 예약(경쟁 제거), 디렉터리 생성 게이트 후 지연, MarkPlanItemExecuted 계획 EXECUTED 전환, CrossVolumeCopier 동일 적용, destination_root 마이그레이션. TDD RED(재현)→GREEN, 테스트 216/216(3회 연속). MinCopies 변경은 policyHash가 스냅샷에 포함되어 감지됨(개별 시나리오 테스트 미작성 — 구조적 커버).
+**GA-004 상태: 완료 (2026-12-16)** — NativeFileId.GetRealPath(GetFinalPathNameByHandleW)로 junction·symlink·mount 해석, DestinationGate 실경로 기반 판정(미생성 목적지는 가장 깊은 존재 조상 실경로 + 잔여 세그먼트, 존재하는 reparse 해석 실패는 보수적 거부), 여유 공간 실제 볼륨 기준, SafeExecutor rename 직전·CrossVolumeCopier 복사 직전 목적지 재검증(게이트 이후 경로 교체 경쟁 방어), Scanner *.partial 및 plans.destination_root 하위 분석 제외(전체 드라이브 스캔 시나리오). TDD RED 4/5 재현→GREEN, 테스트 221/221. 다른 볼륨 junction 여유 공간 실측은 단일 볼륨 테스트 환경 한계로 코드 경로 커버만 명시.
 
 ## 5. GA-004 — 목적지 경로 및 볼륨 검증 보강
 

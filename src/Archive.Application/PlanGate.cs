@@ -413,17 +413,24 @@ public sealed class DestinationGate
         _freeSpaceResolver = freeSpaceResolver;
     }
 
-    /// <summary>격이 루트가 등록된 스캔 루트(하위 포함) 내부면 거부한다 — 격리 파일 재유입 방지.</summary>
+    /// <summary>
+    /// 격이 루트가 등록된 스캔 루트(하위 포함) 내부면 거부한다 — 격이 파일 재유입 방지.
+    /// GA-004: 목적지·스캔 루트 모두 junction 등을 해석한 실제 경로로 비교하며,
+    /// 목적지가 외부처럼 보여도 실제 스캔 루트 내부면 거부한다. 해석 불가 reparse는 보수적 거부.
+    /// </summary>
     public void RequireDestOutsideScanRoots(string destRoot)
     {
-        var normalized = Path.GetFullPath(destRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        // 실제 목적지 기준 검사 — 해석 불가 reparse는 보수적으로 거부(fail closed)
+        var realDest = Normalize(ResolveDestRealPath(destRoot));
+        // 루트 경로: 실경로 해석을 시도하고, 실패하면 기록 경로로 폴백(루트 소실은 실행 단계에서 처리)
         using var cmd = _db.Connection.CreateCommand();
         cmd.CommandText = "SELECT path FROM roots;";
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
-            var root = r.GetString(0).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            if (normalized.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            var recorded = r.GetString(0);
+            var root = Normalize(ExactHasher.GetRealPath(recorded) ?? Path.GetFullPath(recorded));
+            if (realDest.StartsWith(root, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException(
                     "격이 루트가 스캔 루트 내부입니다 — 격이 파일이 분석 대상에 재유입되므로 거부합니다.");
@@ -431,15 +438,70 @@ public sealed class DestinationGate
         }
     }
 
-    /// <summary>dest 여유 공간 ≥ required — 부족하면 거부(교차 볼륨 복사 전용).</summary>
+    /// <summary>dest 여유 공간 ≥ required — 실제 볼륨 기준(GA-004). 부족하면 거부(교차 볼륨 복사 전용).</summary>
     public void RequireFreeSpace(string destRoot, long requiredBytes)
     {
         long available = _freeSpaceResolver is not null
             ? _freeSpaceResolver(destRoot)
-            : new DriveInfo(Path.GetPathRoot(Path.GetFullPath(destRoot))!).AvailableFreeSpace;
+            : new DriveInfo(Path.GetPathRoot(ExactHasher.GetRealPath(destRoot)
+                ?? throw new InvalidOperationException(
+                    $"reparse point 실제 경로 판별 실패 — 보수적으로 거부합니다(fail closed, GA-004): {destRoot}"))!).AvailableFreeSpace;
         if (available < requiredBytes)
         {
             throw new InvalidOperationException($"목적지 여유 공간 부족 — 필요 {requiredBytes}B, 가용 {available}B.");
         }
     }
+
+    /// <summary>
+    /// GA-004 - 목적지 실제 경로 해석. 검증 시점에 디렉터리가 아직 생성 전일 수 있으므로
+    /// 존재하는 가장 깊은 조상의 실경로에 나머지 세그먼트를 결합한다.
+    /// 존재하는 구성요소가 reparse point인데 해석에 실패하면 보수적으로 거부한다(fail closed).
+    /// </summary>
+    private static string ResolveDestRealPath(string path)
+    {
+        var real = ExactHasher.GetRealPath(path);
+        if (real is not null)
+        {
+            return real;
+        }
+
+        // 해석 실패 - 경로 구성요소 중 존재하는 reparse point가 있으면 보수적 거부
+        var probe = Path.GetFullPath(path);
+        while (probe is not null)
+        {
+            var di = new DirectoryInfo(probe);
+            if (di.Exists)
+            {
+                if (di.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    throw new InvalidOperationException(
+                        $"reparse point 실제 경로 판별 실패 - 보수적으로 거부합니다(fail closed, GA-004): {path}");
+                }
+                break;
+            }
+            probe = Path.GetDirectoryName(probe);
+        }
+
+        // 미생성 일반 경로 - 조상 실경로 + 잔여 세그먼트
+        var anchor = Path.GetFullPath(path);
+        var suffix = new List<string>();
+        while (true)
+        {
+            var parent = Path.GetDirectoryName(anchor) ?? throw new InvalidOperationException(
+                $"목적지 실제 경로 판별 실패 - 보수적으로 거부합니다(fail closed, GA-004): {path}");
+            suffix.Add(Path.GetFileName(anchor));
+            anchor = parent;
+            real = ExactHasher.GetRealPath(anchor);
+            if (real is not null)
+            {
+                foreach (var seg in ((IEnumerable<string>)suffix).Reverse())
+                {
+                    real = Path.Combine(real, seg);
+                }
+                return real;
+            }
+        }
+    }
+    private static string Normalize(string path) =>
+        path.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
 }

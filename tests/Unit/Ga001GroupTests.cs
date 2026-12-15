@@ -65,17 +65,49 @@ public class Ga001GroupTests : IDisposable
         Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest, _quarantine));
 
         var executor = new SafeExecutor(_db);
-        var candidateA2 = plan.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate
-            && i.OriginalPath.Contains("a2"));
+        // 간헐 실패 진단 — 중복 후보가 나타나면 항목·DB 상태를 실패 메시지로 덤프한다
+        // 파일명 정확 비교 — 전체 경로 Contains는 임시 GUID에 "a2"가 포함될 때 오탐(간헐 실패 원인)
+        var matchesA2 = plan.Items.Where(i => i.Action == PlanItemAction.QuarantineCandidate
+            && Path.GetFileName(i.OriginalPath) == "a2.mkv").ToArray();
+        Assert.True(matchesA2.Length == 1, Diagnose("a2", matchesA2, plan));
+        var candidateA2 = matchesA2[0];
         var outcome1 = executor.ExecuteQuarantine(plan.PlanId, candidateA2.VersionId, _quarantine);
         Assert.True(outcome1.Success, $"그룹1 격이 실패(감사 결함): {outcome1.Error}");
 
-        var candidateB2 = plan.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate
-            && i.OriginalPath.Contains("b2"));
+        var matchesB2 = plan.Items.Where(i => i.Action == PlanItemAction.QuarantineCandidate
+            && Path.GetFileName(i.OriginalPath) == "b2.mkv").ToArray();
+        Assert.True(matchesB2.Length == 1, Diagnose("b2", matchesB2, plan));
+        var candidateB2 = matchesB2[0];
         var outcome2 = executor.ExecuteQuarantine(plan.PlanId, candidateB2.VersionId, _quarantine);
         Assert.True(outcome2.Success, $"그룹2 격이 실패(감사 결함 — 다른 그룹 keeper와 대조): {outcome2.Error}");
 
         Assert.Equal(2, Directory.GetFiles(_quarantine).Length);
+    }
+
+    /// <summary>간헐 실패 진단 — 계획 항목·candidate_edges·버전 수를 문자열로 덤프한다.</summary>
+    private string Diagnose(string tag, PlanItem[] matches, PlanDraft plan)
+    {
+        using var edges = _db.Connection.CreateCommand();
+        edges.CommandText = "SELECT version_a, version_b FROM candidate_edges ORDER BY version_a;";
+        var edgeDump = new List<string>();
+        using (var r = edges.ExecuteReader())
+        {
+            while (r.Read())
+            {
+                edgeDump.Add($"{r.GetString(0)[..8]}~{r.GetString(1)[..8]}");
+            }
+        }
+        using var vers = _db.Connection.CreateCommand();
+        vers.CommandText = "SELECT p.original_path, COUNT(v.version_id) FROM paths p JOIN file_versions v ON v.file_id = p.file_id GROUP BY p.file_id ORDER BY p.original_path;";
+        var verDump = new List<string>();
+        using (var r = vers.ExecuteReader())
+        {
+            while (r.Read())
+            {
+                verDump.Add($"{Path.GetFileName(r.GetString(0))}={r.GetInt64(1)}");
+            }
+        }
+        return $"{tag} 후보 {matches.Length}개(전체 {plan.Items.Count}항목) — items: {string.Join(" | ", plan.Items.Select(i => $"{i.Action}:{Path.GetFileName(i.OriginalPath)}:{i.VersionId[..8]}"))} — edges: {string.Join(",", edgeDump)} — 버전수: {string.Join(",", verDump)}";
     }
 
     [Fact]
@@ -173,7 +205,7 @@ public class Ga001GroupTests : IDisposable
 
         // plan2의 동일 후보 격이 시도 — keeper(다른 파일)가 이미 격이됨/중복 실행
         var candidate2 = plan2.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate
-            && i.OriginalPath.Contains("d2"));
+            && Path.GetFileName(i.OriginalPath) == "d2.mkv");
         Assert.ThrowsAny<Exception>(() =>
             executor.ExecuteQuarantine(plan2.PlanId, candidate2.VersionId, _quarantine));
     }

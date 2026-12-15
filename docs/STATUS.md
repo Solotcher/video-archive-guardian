@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: GA-004 (next2.md — 목적지 경로 및 볼륨 검증 보강)
-state: IN_PROGRESS (감사 보완 v2 — GA-003 완료)
+active_task: GA-005 (next2.md — 파일 버전 및 해시 캐시 재검증)
+state: IN_PROGRESS (감사 보완 v2 — GA-004 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-034 — GA-003 커밋)
-last_completed_task: GA-003 — 승인 스냅샷 canonical화(스키마 v2: 정책·신원·해시·크기·keeper 의존·목적지·만료·mode의 결정적 JSON SHA-256), Approve 3인자(만료 24h·dest 바인딩·KEEP 즉시 EXECUTED), 만료 검사, 현재 버전 실행 금지, VerifyExpectedState(소실·경로·해시), 보호 alias 검토, ux_operations_item 원자적 실행 예약, 디렉터리 생성 게이트 후 지연, 계획 EXECUTED 전환, CrossVolumeCopier 동일 적용 — TDD, 테스트 216개 전부 통과(3회 연속)
-changed_files: src/Archive.Application/PlanGate.cs, src/Archive.Application/SafeExecutor.cs, src/Archive.Application/CrossVolumeCopier.cs, src/Archive.Application/RetentionPlanner.cs, src/Archive.Desktop/ViewModels/ViewModels.cs, src/Archive.Storage/Database.cs, tests/Unit/Ga003SnapshotTests.cs(신규), tests/Unit/Ga001GroupTests.cs, tests/Unit/Ga002LockTests.cs(스냅샷 선차단 반영), docs/audit/AUDIT-002.md, docs/tasks/GA003-Snapshot.md, docs/STATUS.md
+checkpoint_commit: (CP-035 — GA-004 커밋)
+last_completed_task: GA-004 — NativeFileId.GetRealPath(GetFinalPathNameByHandleW) 실경로 해석, DestinationGate 실경로 기반(미생성 목적지 조상 해석·reparse 보수적 거부·실볼륨 여유 공간), rename/복사 직전 목적지 재검증, Scanner *.partial·destination_root 하위 제외, GA001 테스트 간헐 실패 원인 제거(경로 Contains가 임시 GUID와 오탐 → 파일명 비교) — TDD RED 4/5, 테스트 221개 전부 통과
+changed_files: src/Archive.Application/NativeFileId.cs(GetRealPath), src/Archive.Application/ExactHasher.cs(래퍼), src/Archive.Application/PlanGate.cs(DestinationGate), src/Archive.Application/SafeExecutor.cs, src/Archive.Application/CrossVolumeCopier.cs, src/Archive.Application/Scanner.cs, tests/Unit/Ga004DestTests.cs(신규), tests/Unit/Ga001GroupTests.cs(불안정 수정), docs/audit/AUDIT-002.md, docs/tasks/GA004-Dest.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: GA-004 착수 — 목적지 경로·볼륨 검증 보강 (TDD 재현 테스트 선행, next2.md §5)
-next_task: GA-004 → GA-005 → GA-006 → GA-007 → GA-008 → GA-009 → GATE A 재검수 제출(작업 중단) — AUD-007 완료(CP-029)
+resume_from_exact_step: GA-005 착수 — 파일 버전·해시 캐시 재검증 (size/mtime만으로 과거 버전 재사용 금지, 분석 직전·직후 신원 검증, 조건부 트랜잭션 해시 저장, partial hash 불완전 읽기 금지 — next2.md §6, TDD 재현 테스트 선행)
+next_task: GA-005 → GA-006 → GA-007 → GA-008 → GA-009 → GATE A 재검수 제출(작업 중단) — AUD-007 완료(CP-029)
 ```
 
 ## Phase 0 진행 현황

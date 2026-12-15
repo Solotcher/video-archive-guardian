@@ -120,6 +120,8 @@ public sealed class CrossVolumeCopier
         {
             // ---- VERIFIED_SOURCE_KEEPERS — 후보별 keeper(GA-001) 잠금·신원 검증 ----
             ct.ThrowIfCancellationRequested();
+            // GA-004 — 게이트 통과 이후 목적지가 junction 등으로 교체되었을 수 있다: 복사 직전 재검증
+            _destGate.RequireDestOutsideScanRoots(Path.GetDirectoryName(finalPath)!);
 
             var keepers = _gate.KeeperVersionsForItem(planId, versionId);
             if (keepers.Count == 0)

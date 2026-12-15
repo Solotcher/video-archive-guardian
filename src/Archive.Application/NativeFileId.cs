@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 namespace Archive.Application;
@@ -63,6 +64,41 @@ internal static class NativeFileId
                 return null;
             }
             return (info.VolumeSerialNumber, info.FileId.Low, info.FileId.High);
+        }
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern uint GetFinalPathNameByHandleW(
+        SafeFileHandle hFile, StringBuilder lpszFilePath, uint cchFilePath, uint dwFlags);
+
+    /// <summary>
+    /// GA-004 — junction·symlink·mount를 해석한 실제 경로(GetFinalPathNameByHandle).
+    /// 핸들 획득 실패·해석 실패(dangling reparse)·과대 경로는 null — 호출자가 보수적으로 거부한다.
+    /// </summary>
+    public static string? GetRealPath(string path)
+    {
+        var handle = CreateFileW(
+            path, FileReadAttributes,
+            (uint)(FileShare.ReadWrite | FileShare.Delete),
+            IntPtr.Zero, 3 /* OPEN_EXISTING */, FileFlagBackupSemantics, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            return null;
+        }
+        using (handle)
+        {
+            var sb = new StringBuilder(1024);
+            var len = GetFinalPathNameByHandleW(handle, sb, 1024, dwFlags: 0);
+            if (len == 0 || len > 1024)
+            {
+                return null;
+            }
+            var result = sb.ToString(0, (int)len);
+            if (result.StartsWith(@"\\?\", StringComparison.Ordinal))
+            {
+                result = result[4..];
+            }
+            return result;
         }
     }
 }
