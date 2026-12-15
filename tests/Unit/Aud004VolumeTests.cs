@@ -53,7 +53,7 @@ public class Aud004VolumeTests : IDisposable
         new ExactCandidateFinder(db).FindCandidates();
         var plan = new RetentionPlanner(db).CreateExactDryRunPlan();
         var vm = new QuarantineViewModel(db);
-        Assert.True(vm.Approve(plan.PlanId, plan.SnapshotDigest, destinationRoot ?? _destRoot));
+        Assert.True(vm.Approve(plan.PlanId, vm.GetApprovalDigest(plan.PlanId, destinationRoot ?? _destRoot), destinationRoot ?? _destRoot));
         return (db, plan.PlanId, Path.Combine(_root, "file_b.mkv"));
     }
 
@@ -172,7 +172,7 @@ public class Aud004VolumeTests : IDisposable
         new ExactCandidateFinder(db).FindCandidates();
         var plan = new RetentionPlanner(db).CreateExactDryRunPlan();
         var vm = new QuarantineViewModel(db);
-        Assert.True(vm.Approve(plan.PlanId, plan.SnapshotDigest, _destRoot));
+        Assert.True(vm.Approve(plan.PlanId, vm.GetApprovalDigest(plan.PlanId, _destRoot), _destRoot));
 
         var executor = new SafeExecutor(db); // 기본 resolver(NativeFileId)
         var outcome = executor.ExecuteQuarantine(plan.PlanId,

@@ -65,13 +65,7 @@ public class Aud001KeeperTests : IDisposable
         return (string)(cmd.ExecuteScalar() ?? throw new InvalidOperationException("version 없음"));
     }
 
-    private static string StoredDigest(Database db, string planId)
-    {
-        using var cmd = db.Connection.CreateCommand();
-        cmd.CommandText = "SELECT snapshot_digest FROM plans WHERE plan_id = $id;";
-        cmd.Parameters.AddWithValue("$id", planId);
-        return (string)(cmd.ExecuteScalar() ?? throw new InvalidOperationException("plan 없음"));
-    }
+    private string GetStoredDigest(Database db, string planId) => PlanGate.RecomputeApprovalSnapshot(db, planId, _quarantine);
 
     [Fact]
     public void AUD001_keeper_내용이_계획_시점과_달라지면_격리를_거부한다()
@@ -80,7 +74,7 @@ public class Aud001KeeperTests : IDisposable
         File.WriteAllBytes(keeperPath, new byte[] { 9, 9, 9 }); // keeper 내용 변경 (동일 크기)
 
         var vm = new QuarantineViewModel(db);
-        Assert.True(vm.Approve(planId, StoredDigest(db, planId), _quarantine));
+        Assert.True(vm.Approve(planId, GetStoredDigest(db, planId), _quarantine));
         var outcome = new SafeExecutor(db).ExecuteQuarantine(planId, VersionIdOf(db, candidatePath), _quarantine);
 
         Assert.False(outcome.Success); // keeper 실해시 검증으로 검출 — fail closed
@@ -95,7 +89,7 @@ public class Aud001KeeperTests : IDisposable
         File.SetLastWriteTimeUtc(keeperPath, DateTime.UtcNow.AddMinutes(1));
 
         var vm = new QuarantineViewModel(db);
-        vm.Approve(planId, StoredDigest(db, planId), _quarantine);
+        vm.Approve(planId, GetStoredDigest(db, planId), _quarantine);
         var outcome = new SafeExecutor(db).ExecuteQuarantine(planId, VersionIdOf(db, candidatePath), _quarantine);
 
         Assert.False(outcome.Success);
@@ -111,7 +105,7 @@ public class Aud001KeeperTests : IDisposable
         File.SetLastWriteTimeUtc(keeperPath, originalMtime);    // mtime 원복 — 캐시 우회 시도
 
         var vm = new QuarantineViewModel(db);
-        vm.Approve(planId, StoredDigest(db, planId), _quarantine);
+        vm.Approve(planId, GetStoredDigest(db, planId), _quarantine);
         var outcome = new SafeExecutor(db).ExecuteQuarantine(planId, VersionIdOf(db, candidatePath), _quarantine);
 
         Assert.False(outcome.Success); // 실해시 검증으로 검출 — 캐시(mtime)만 믿지 않음
@@ -125,7 +119,7 @@ public class Aud001KeeperTests : IDisposable
         using var lockHandle = new FileStream(keeperPath, FileMode.Open, FileAccess.Write, FileShare.None);
 
         var vm = new QuarantineViewModel(db);
-        vm.Approve(planId, StoredDigest(db, planId), _quarantine);
+        vm.Approve(planId, GetStoredDigest(db, planId), _quarantine);
         var outcome = new SafeExecutor(db).ExecuteQuarantine(planId, VersionIdOf(db, candidatePath), _quarantine);
 
         Assert.False(outcome.Success); // 잠금 획득 실패 → fail closed
@@ -141,7 +135,7 @@ public class Aud001KeeperTests : IDisposable
         File.SetLastWriteTimeUtc(candidatePath, originalMtime);
 
         var vm = new QuarantineViewModel(db);
-        vm.Approve(planId, StoredDigest(db, planId), _quarantine);
+        vm.Approve(planId, GetStoredDigest(db, planId), _quarantine);
         var outcome = new SafeExecutor(db).ExecuteQuarantine(planId, VersionIdOf(db, candidatePath), _quarantine);
 
         if (outcome.Success)
@@ -161,7 +155,7 @@ public class Aud001KeeperTests : IDisposable
         var (db, planId, keeperPath, candidatePath) = Prepare(new byte[] { 1, 2, 3 });
 
         var vm = new QuarantineViewModel(db);
-        vm.Approve(planId, StoredDigest(db, planId), _quarantine);
+        vm.Approve(planId, GetStoredDigest(db, planId), _quarantine);
         var outcome = new SafeExecutor(db).ExecuteQuarantine(planId, VersionIdOf(db, candidatePath), _quarantine);
 
         Assert.True(outcome.Success, $"phase={outcome.Phase}, error={outcome.Error}"); // 잠금 유지 상태에서도 이동 가능
@@ -176,7 +170,7 @@ public class Aud001KeeperTests : IDisposable
         File.WriteAllBytes(keeperPath, new byte[] { 9, 9, 9 }); // keeper 변경
 
         var vm = new QuarantineViewModel(db);
-        vm.Approve(planId, StoredDigest(db, planId), _quarantine);
+        vm.Approve(planId, GetStoredDigest(db, planId), _quarantine);
         var copier = new CrossVolumeCopier(db, volumeResolver: p =>
             p.Contains("quarantine", StringComparison.OrdinalIgnoreCase)
                 ? 0xBBBB_4444_5555_6666UL

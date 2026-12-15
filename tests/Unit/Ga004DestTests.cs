@@ -48,7 +48,7 @@ public class Ga004DestTests : IDisposable
         scanner.Scan(rootId);
         new ExactCandidateFinder(_db).FindCandidates();
         var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
-        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest, destinationRoot ?? _destRoot));
+        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, PlanGate.RecomputeApprovalSnapshot(_db, plan.PlanId, destinationRoot ?? _destRoot), destinationRoot ?? _destRoot));
         return (_db, plan.PlanId, Path.Combine(_root, "file_b.mkv"));
     }
 

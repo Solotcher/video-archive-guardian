@@ -62,7 +62,7 @@ public class Ga001GroupTests : IDisposable
         scanner.Scan(rootId);
         new ExactCandidateFinder(_db).FindCandidates();
         var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
-        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest, _quarantine));
+        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, PlanGate.RecomputeApprovalSnapshot(_db, plan.PlanId, _quarantine), _quarantine));
 
         var executor = new SafeExecutor(_db);
         // 간헐 실패 진단 — 중복 후보가 나타나면 항목·DB 상태를 실패 메시지로 덤프한다
@@ -119,7 +119,7 @@ public class Ga001GroupTests : IDisposable
         scanner.Scan(rootId);
         new ExactCandidateFinder(_db).FindCandidates();
         var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
-        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest, _quarantine));
+        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, PlanGate.RecomputeApprovalSnapshot(_db, plan.PlanId, _quarantine), _quarantine));
 
         // plan_dependencies를 임의 삭제 — keeper 의존 관계 상실(조작 시나리오)
         using (var cmd = _db.Connection.CreateCommand())
@@ -147,7 +147,7 @@ public class Ga001GroupTests : IDisposable
         scanner.Scan(rootId);
         new ExactCandidateFinder(_db).FindCandidates();
         var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
-        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest, _quarantine));
+        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, PlanGate.RecomputeApprovalSnapshot(_db, plan.PlanId, _quarantine), _quarantine));
 
         // AUD-002/GA-001 — 실제 keeper(plan 판정 기준) 경로를 오프라인 표기 + 파일 삭제
         var keeperVersion = plan.Items.Single(i => i.Action == PlanItemAction.Keep).VersionId;
@@ -196,8 +196,8 @@ public class Ga001GroupTests : IDisposable
         var plan1 = new RetentionPlanner(_db).CreateExactDryRunPlan();
         var plan2 = new RetentionPlanner(_db).CreateExactDryRunPlan(); // 동일 후보를 포함한 두 번째 계획
         var vm = new QuarantineViewModel(_db);
-        Assert.True(vm.Approve(plan1.PlanId, plan1.SnapshotDigest, _quarantine));
-        Assert.True(vm.Approve(plan2.PlanId, plan2.SnapshotDigest, _quarantine));
+        Assert.True(vm.Approve(plan1.PlanId, vm.GetApprovalDigest(plan1.PlanId, _quarantine), _quarantine));
+        Assert.True(vm.Approve(plan2.PlanId, vm.GetApprovalDigest(plan2.PlanId, _quarantine), _quarantine));
 
         var candidate1 = plan1.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate);
         var executor = new SafeExecutor(_db);

@@ -56,17 +56,11 @@ public class SafeExecutorTests : IDisposable
     /// <summary>AUD-003: 계획 승인(DB에 APPROVED 기록) 후 실행 — 승인 경로 테스트 공용</summary>
     private QuarantineOutcome ExecuteApproved(string planId, string candidatePath, SafeExecutor executor)
     {
-        Assert.True(_quarantineVm.Approve(planId, GetStoredDigest(planId), _quarantine));
+        Assert.True(_quarantineVm.Approve(planId, GetStoredDigest(_db, planId), _quarantine));
         return executor.ExecuteQuarantine(planId, VersionIdOf(candidatePath), _quarantine);
     }
 
-    private string GetStoredDigest(string planId)
-    {
-        using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = "SELECT snapshot_digest FROM plans WHERE plan_id = $id;";
-        cmd.Parameters.AddWithValue("$id", planId);
-        return (string)(cmd.ExecuteScalar() ?? throw new InvalidOperationException("plan 없음"));
-    }
+    private string GetStoredDigest(Database db, string planId) => PlanGate.RecomputeApprovalSnapshot(db, planId, _quarantine);
 
     private string VersionIdOf(string path)
     {
@@ -113,7 +107,7 @@ public class SafeExecutorTests : IDisposable
     {
         var (planId, _, candidatePath) = Prepare();
         var executor = new SafeExecutor(_db);
-        Assert.True(_quarantineVm.Approve(planId, GetStoredDigest(planId), _quarantine));
+        Assert.True(_quarantineVm.Approve(planId, GetStoredDigest(_db, planId), _quarantine));
         var outcome = executor.ExecuteQuarantine(planId, VersionIdOf(candidatePath), _quarantine);
         Assert.True(outcome.Success);
 
@@ -129,7 +123,7 @@ public class SafeExecutorTests : IDisposable
     {
         var (planId, _, candidatePath) = Prepare();
         // 계획 승인 후 대상 루트가 protected로 변경된 시나리오 — 실행 직전 protected 재검증(AUD-003)
-        Assert.True(_quarantineVm.Approve(planId, GetStoredDigest(planId), _quarantine));
+        Assert.True(_quarantineVm.Approve(planId, GetStoredDigest(_db, planId), _quarantine));
         using (var cmd = _db.Connection.CreateCommand())
         {
             cmd.CommandText = "UPDATE roots SET protected = 1 WHERE path = $p;";

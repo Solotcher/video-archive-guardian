@@ -143,41 +143,58 @@ public sealed class QuarantineViewModel
         return (cmd.ExecuteScalar() as string) == "APPROVED";
     }
 
+    /// <summary>
+    /// RGA-003 - 사용자에게 표시할 **최종 실행 스냅샷 digest**를 승인 전에 완성한다.
+    /// 표시 digest와 실행 digest가 동일 체계(RecomputeApprovalSnapshot)이며 별도 생성·대체가 없다.
+    /// </summary>
+    public string GetApprovalDigest(string planId, string destinationRoot)
+    {
+        return PlanGate.RecomputeApprovalSnapshot(_db, planId, destinationRoot);
+    }
+
     public bool Approve(string planId, string confirmedDigest, string destinationRoot)
     {
-        // AUD-003/GA-003 — canonical digest 재계산 후 대조(불일치 시 거부), 승인을 DB에 기록한다.
-        var items = new RetentionPlanner(_db).LoadPlanItemsForDigest(planId);
-        if (items is null)
-        {
-            return false; // 계획 없음
-        }
-        var recomputed = RetentionPlanner.RecomputeDigest(items);
+        // RGA-003 - 승인 digest 일원화: 사용자가 확인한 digest == 실행 스냅샷 digest여야 한다.
+        // 승인 시점에 새로운 digest를 별도로 생성하여 대체하지 않는다.
+        var recomputed = PlanGate.RecomputeApprovalSnapshot(_db, planId, destinationRoot);
         if (recomputed != confirmedDigest)
         {
-            return false; // 표시된 계획 ≠ 실제 계획 — 승인 거부(INV-05)
+            return false; // 표시된 실행 스냅샷과 불일치 - 거부(INV-05)
         }
 
-        using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = """
-            UPDATE plans SET status = 'APPROVED', approved_at_utc = $t,
-                expires_at_utc = $exp, destination_root = $dest,
-                snapshot_digest = $approval
-            WHERE plan_id = $id AND snapshot_digest = $d;
-            """;
-        cmd.Parameters.AddWithValue("$id", planId);
-        cmd.Parameters.AddWithValue("$d", confirmedDigest);
-        cmd.Parameters.AddWithValue("$t", DateTimeOffset.UtcNow.ToString("o"));
-        cmd.Parameters.AddWithValue("$exp", DateTimeOffset.UtcNow.AddHours(24).ToString("o")); // 승인 만료 — 24시간(PRD §10.3.6 승인 digest 정책)
-        cmd.Parameters.AddWithValue("$dest", Path.GetFullPath(destinationRoot).ToLowerInvariant());
-        cmd.Parameters.AddWithValue("$approval", PlanGate.RecomputeApprovalSnapshot(_db, planId, destinationRoot));
-        cmd.ExecuteNonQuery();
-
-        // GA-003 — KEEP 항목은 유지 결정이 즉시 확정이므로 승인 시 EXECUTED로 마킹한다
-        // (PROPOSED 잔존으로 계획이 영구 APPROVED에 남는 것을 방지).
-        using var keep = _db.Connection.CreateCommand();
-        keep.CommandText = "UPDATE plan_items SET state = 'EXECUTED' WHERE plan_id = $p AND action = 'KEEP';";
-        keep.Parameters.AddWithValue("$p", planId);
-        keep.ExecuteNonQuery();
+        // RGA-003 - 승인 상태 변경과 KEEP 항목 갱신을 단일 트랜잭션으로 처리하고,
+        // 조건부 UPDATE(DRY_RUN -> APPROVED)가 정확히 1행 갱신되는지 확인한다(재승인·경쟁 방지).
+        using var tx = _db.Connection.BeginTransaction();
+        using (var cmd = _db.Connection.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                UPDATE plans SET status = 'APPROVED', approved_at_utc = $t,
+                    expires_at_utc = $exp, destination_root = $dest,
+                    snapshot_digest = $digest
+                WHERE plan_id = $id AND status = 'DRY_RUN';
+                """;
+            cmd.Parameters.AddWithValue("$id", planId);
+            cmd.Parameters.AddWithValue("$digest", recomputed);
+            cmd.Parameters.AddWithValue("$t", DateTimeOffset.UtcNow.ToString("o"));
+            cmd.Parameters.AddWithValue("$exp", DateTimeOffset.UtcNow.AddHours(24).ToString("o")); // 승인 만료 - 24시간(PRD §10.3.6)
+            cmd.Parameters.AddWithValue("$dest", Path.GetFullPath(destinationRoot).ToLowerInvariant());
+            // RGA-003 - 1행 조건부 갱신 확인: 이미 실행·폐기·불일치 계획은 승인되지 않는다.
+            if (cmd.ExecuteNonQuery() != 1)
+            {
+                tx.Rollback();
+                return false;
+            }
+        }
+        using (var keep = _db.Connection.CreateCommand())
+        {
+            keep.Transaction = tx;
+            // GA-003 - KEEP 항목은 유지 결정이 즉시 확정이므로 승인 시 EXECUTED로 마킹한다
+            keep.CommandText = "UPDATE plan_items SET state = 'EXECUTED' WHERE plan_id = $p AND action = 'KEEP';";
+            keep.Parameters.AddWithValue("$p", planId);
+            keep.ExecuteNonQuery();
+        }
+        tx.Commit();
         return true;
     }
 

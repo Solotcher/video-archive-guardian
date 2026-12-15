@@ -46,7 +46,7 @@ public class Ga003SnapshotTests : IDisposable
         var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
         var candidatePath = Path.Combine(_root, "src.mkv");
         var vm = new QuarantineViewModel(_db);
-        Assert.True(vm.Approve(plan.PlanId, plan.SnapshotDigest, _quarantine));
+        Assert.True(vm.Approve(plan.PlanId, vm.GetApprovalDigest(plan.PlanId, _quarantine), _quarantine));
         return (plan.PlanId, Path.Combine(_root, "keeper.mkv"), candidatePath);
     }
 

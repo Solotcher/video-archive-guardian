@@ -83,7 +83,7 @@ public class QuarantineViewModelTests : IDisposable
     {
         var (planId, _, _) = PreparePipeline();
 
-        Assert.True(_vm.Approve(planId, GetStoredDigest(planId), _quarantine));
+        Assert.True(_vm.Approve(planId, GetStoredDigest(_db, planId), _quarantine));
         Assert.True(_vm.IsApproved(planId));
 
         using var cmd = _db.Connection.CreateCommand(); // 승인이 DB에 기록됨(AUD-003 — UI 우회 방어)
@@ -105,7 +105,7 @@ public class QuarantineViewModelTests : IDisposable
     public async Task 승인_후_end_to_end_격리가_완료된다()
     {
         var (planId, keeperPath, candidatePath) = PreparePipeline();
-        Assert.True(_vm.Approve(planId, GetStoredDigest(planId), _quarantine));
+        Assert.True(_vm.Approve(planId, GetStoredDigest(_db, planId), _quarantine));
 
         var outcome = await _vm.ExecuteAsync(planId, VersionIdOf(candidatePath), _quarantine, _executor);
 
@@ -119,7 +119,7 @@ public class QuarantineViewModelTests : IDisposable
     public async Task AUD003_승인을_철회하면_실행이_거부된다()
     {
         var (planId, _, candidatePath) = PreparePipeline();
-        Assert.True(_vm.Approve(planId, GetStoredDigest(planId), _quarantine));
+        Assert.True(_vm.Approve(planId, GetStoredDigest(_db, planId), _quarantine));
         _vm.RevokeApproval(planId);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -131,7 +131,7 @@ public class QuarantineViewModelTests : IDisposable
     public async Task AUD003_격리_대상이_아닌_항목은_거부된다()
     {
         var (planId, keeperPath, _) = PreparePipeline();
-        Assert.True(_vm.Approve(planId, GetStoredDigest(planId), _quarantine));
+        Assert.True(_vm.Approve(planId, GetStoredDigest(_db, planId), _quarantine));
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             _vm.ExecuteAsync(planId, VersionIdOf(keeperPath), _quarantine, _executor)); // KEEP 항목 격리 시도
@@ -143,6 +143,7 @@ public class QuarantineViewModelTests : IDisposable
         // reason_code가 EXACT_MATCH가 아닌 항목은 SafeExecutor가 거부한다 — 현재 파이프라인은
         // exact만 생성하므로, 방어 로직을 조작된 항목 삽입으로 검증한다.
         var (planId, _, candidatePath) = PreparePipeline();
+        var displayed = GetStoredDigest(_db, planId); // 표시 시점 digest(변조 전) — RGA-003
         using (var cmd = _db.Connection.CreateCommand())
         {
             cmd.CommandText = "UPDATE plan_items SET reason_code = 'CONTENT_MATCH' WHERE plan_id = $p AND action = 'QUARANTINECANDIDATE';";
@@ -150,14 +151,14 @@ public class QuarantineViewModelTests : IDisposable
             cmd.ExecuteNonQuery();
         }
         // reason 변경은 digest 불일치를 유발 — 승인 거부로 연결되어야 한다(INV-05 연동)
-        Assert.False(_vm.Approve(planId, GetStoredDigest(planId), _quarantine));
+        Assert.False(_vm.Approve(planId, displayed, _quarantine));
     }
 
     [Fact]
     public async Task restore는_원래_경로로_복구한다_end_to_end()
     {
         var (planId, keeperPath, candidatePath) = PreparePipeline();
-        Assert.True(_vm.Approve(planId, GetStoredDigest(planId), _quarantine));
+        Assert.True(_vm.Approve(planId, GetStoredDigest(_db, planId), _quarantine));
         var outcome = await _vm.ExecuteAsync(planId, VersionIdOf(candidatePath), _quarantine, _executor);
         Assert.True(outcome.Success);
 
@@ -168,11 +169,5 @@ public class QuarantineViewModelTests : IDisposable
         Assert.False(Directory.GetFiles(_quarantine).Any()); // dest 소멸
     }
 
-    private string GetStoredDigest(string planId)
-    {
-        using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = "SELECT snapshot_digest FROM plans WHERE plan_id = $id;";
-        cmd.Parameters.AddWithValue("$id", planId);
-        return (string)(cmd.ExecuteScalar() ?? throw new InvalidOperationException("plan 없음"));
-    }
+    private string GetStoredDigest(Database db, string planId) => PlanGate.RecomputeApprovalSnapshot(db, planId, _quarantine);
 }

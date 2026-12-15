@@ -32,7 +32,7 @@ public class CrossVolumeTests : IDisposable
         new ExactCandidateFinder(db).FindCandidates();
         var plan = new RetentionPlanner(db).CreateExactDryRunPlan();
         var candidatePath = Path.Combine(_sourceRoot, "src.mkv");
-        new QuarantineViewModel(db).Approve(plan.PlanId, plan.SnapshotDigest, _destRoot); // AUD-003 승인 경로
+        new QuarantineViewModel(db).Approve(plan.PlanId, PlanGate.RecomputeApprovalSnapshot(db, plan.PlanId, _destRoot), _destRoot); // AUD-003 승인 경로
         return (db, plan.PlanId, candidatePath);
     }
 

@@ -36,7 +36,7 @@ public class Ga002LockTests : IDisposable
         new ExactCandidateFinder(_db).FindCandidates();
         var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
         var vm = new QuarantineViewModel(_db);
-        Assert.True(vm.Approve(plan.PlanId, plan.SnapshotDigest, _quarantine));
+        Assert.True(vm.Approve(plan.PlanId, vm.GetApprovalDigest(plan.PlanId, _quarantine), _quarantine));
         return (plan.PlanId, Path.Combine(_root, "keeper.mkv"), Path.Combine(_root, "src.mkv"));
     }
 
@@ -99,7 +99,7 @@ public class Ga002LockTests : IDisposable
         }
 
         var vm = new QuarantineViewModel(_db);
-        vm.Approve(planId, GetStoredDigest(planId), _quarantine);
+        vm.Approve(planId, GetStoredDigest(_db, planId), _quarantine);
         // GA-003부터 fs_file_id가 승인 스냅샷에 포함 — DB 조작은 digest 대조에서 먼저 차단된다.
         // 실행기의 핸들↔DB 신원 대조(GA-002)는 스냅샷 재계산 이후의 TOCTOU 구간 방어선으로 유지된다.
         Assert.Throws<InvalidOperationException>(() =>
@@ -124,7 +124,7 @@ public class Ga002LockTests : IDisposable
         }
 
         var vm = new QuarantineViewModel(_db);
-        vm.Approve(planId, GetStoredDigest(planId), _quarantine);
+        vm.Approve(planId, GetStoredDigest(_db, planId), _quarantine);
         // GA-003 — keeper fs_file_id도 스냅샷에 포함되어 digest 대조에서 먼저 차단된다.
         Assert.Throws<InvalidOperationException>(() =>
             new SafeExecutor(_db).ExecuteQuarantine(planId, VersionIdOf(_db, candidatePath), _quarantine));
@@ -143,7 +143,7 @@ public class Ga002LockTests : IDisposable
         var candidateVersion = VersionIdOf(_db, candidatePath);
 
         var vm = new QuarantineViewModel(_db);
-        vm.Approve(planId, GetStoredDigest(planId), _quarantine);
+        vm.Approve(planId, GetStoredDigest(_db, planId), _quarantine);
         var outcome = new SafeExecutor(_db).ExecuteQuarantine(planId, candidateVersion, _quarantine);
         Assert.True(outcome.Success, $"phase={outcome.Phase}, error={outcome.Error}");
 
@@ -159,7 +159,7 @@ public class Ga002LockTests : IDisposable
         var (planId, keeperPath, candidatePath) = Prepare(new byte[] { 1, 2, 3 });
 
         var vm = new QuarantineViewModel(_db);
-        vm.Approve(planId, GetStoredDigest(planId), _quarantine);
+        vm.Approve(planId, GetStoredDigest(_db, planId), _quarantine);
         var outcome = new SafeExecutor(_db).ExecuteQuarantine(planId, VersionIdOf(_db, candidatePath), _quarantine);
 
         Assert.True(outcome.Success, $"phase={outcome.Phase}, error={outcome.Error}");
@@ -169,13 +169,7 @@ public class Ga002LockTests : IDisposable
 
     // ---- 헬퍼 ----
 
-    private string GetStoredDigest(string planId)
-    {
-        using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = "SELECT snapshot_digest FROM plans WHERE plan_id = $id;";
-        cmd.Parameters.AddWithValue("$id", planId);
-        return (string)(cmd.ExecuteScalar() ?? throw new InvalidOperationException("plan 없음"));
-    }
+    private string GetStoredDigest(Database db, string planId) => PlanGate.RecomputeApprovalSnapshot(db, planId, _quarantine);
 
     private string GetFsFileIdOf(string path)
     {

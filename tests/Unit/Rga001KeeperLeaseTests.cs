@@ -37,7 +37,7 @@ public class Rga001KeeperLeaseTests : IDisposable
         scanner.Scan(rootId);
         new ExactCandidateFinder(_db).FindCandidates();
         var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
-        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest, _quarantine));
+        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, PlanGate.RecomputeApprovalSnapshot(_db, plan.PlanId, _quarantine), _quarantine));
         var candidate = plan.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate);
         return (plan.PlanId, candidate.VersionId, Path.Combine(_root, "dup.mkv"));
     }

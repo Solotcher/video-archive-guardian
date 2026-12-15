@@ -37,7 +37,7 @@ public class Aud009RecoveryTests : IDisposable
         new ExactCandidateFinder(_db).FindCandidates();
         var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
         var vm = new QuarantineViewModel(_db);
-        Assert.True(vm.Approve(plan.PlanId, plan.SnapshotDigest, _quarantine));
+        Assert.True(vm.Approve(plan.PlanId, vm.GetApprovalDigest(plan.PlanId, _quarantine), _quarantine));
         var candidate = plan.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate);
         var executor = new SafeExecutor(_db);
         var outcome = executor.ExecuteQuarantine(plan.PlanId, candidate.VersionId, _quarantine);

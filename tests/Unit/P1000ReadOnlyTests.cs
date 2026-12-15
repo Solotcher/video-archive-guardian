@@ -44,7 +44,7 @@ public class P1000ReadOnlyTests : IDisposable
         scanner.Scan(rootId);
         new ExactCandidateFinder(_db).FindCandidates();
         var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
-        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest, _quarantine));
+        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, PlanGate.RecomputeApprovalSnapshot(_db, plan.PlanId, _quarantine), _quarantine));
         var candidate = plan.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate);
         var outcome = new SafeExecutor(_db).ExecuteQuarantine(plan.PlanId, candidate.VersionId, _quarantine);
         Assert.True(outcome.Success, outcome.Error);
