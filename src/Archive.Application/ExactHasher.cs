@@ -1,0 +1,98 @@
+using System.Security.Cryptography;
+
+namespace Archive.Application;
+
+public sealed record PartialHashSpec(int HeadBytes, int MiddleBytes, int TailBytes)
+{
+    /// <summary>기본 부분 해시 규격 — head/tail/middle 각 64KiB. 알고리즘 버전에 함께 기록된다.</summary>
+    public static PartialHashSpec Default { get; } = new(64 * 1024, 64 * 1024, 64 * 1024);
+}
+
+public sealed record PartialHashResult(string Hex, long FileSize);
+
+public sealed record FullHashResult(string Hex, long FileSize);
+
+/// <summary>
+/// M04 ExactHash — 부분 해시(head/tail/middle 결합)와 SHA-256 전체 해시.
+/// PRD §6 L2: 부분 해시는 증명이 아니며, 불일치 시 "다름"만 확정할 수 있다.
+/// 전체 해시는 읽기 전용 스트림으로 계산하고 계산 전후 신원(size, mtime)을 재확인한다.
+/// </summary>
+public static class ExactHasher
+{
+    public static PartialHashResult ComputePartial(string path, PartialHashSpec spec, CancellationToken ct = default)
+    {
+        using var stream = OpenReadShared(path);
+        var length = stream.Length;
+
+        using var combined = new MemoryStream();
+        var head = new byte[Math.Min(spec.HeadBytes, Math.Max(0, length))];
+        ReadExactly(stream, head, offset: 0, ct);
+        combined.Write(head);
+
+        var middleStart = Math.Max(0, length / 2 - spec.MiddleBytes / 2);
+        var middle = new byte[Math.Min(spec.MiddleBytes, Math.Max(0, length - middleStart))];
+        if (middle.Length > 0)
+        {
+            stream.Seek(middleStart, SeekOrigin.Begin);
+            ReadExactly(stream, middle, offset: 0, ct);
+            combined.Write(middle);
+        }
+
+        var tail = new byte[Math.Min(spec.TailBytes, Math.Max(0, length))];
+        if (tail.Length > 0)
+        {
+            stream.Seek(-tail.Length, SeekOrigin.End);
+            ReadExactly(stream, tail, offset: 0, ct);
+            combined.Write(tail);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        combined.Seek(0, SeekOrigin.Begin);
+        return new PartialHashResult(Convert.ToHexString(SHA256.HashData(combined)), length);
+    }
+
+    /// <summary>
+    /// SHA-256 전체 해시. 계산 직전·직후의 (size, mtime)이 다르면 파일이 해시 중 변경된 것이므로
+    /// 예외로 실패한다 (PRD M04 pre/post identity — 잘못된 해시 캐싱 방지).
+    /// </summary>
+    public static FullHashResult ComputeFull(string path, CancellationToken ct = default)
+    {
+        var before = new FileInfo(path);
+        using var stream = OpenReadShared(path);
+        using var sha = SHA256.Create();
+        var buffer = new byte[1024 * 1024];
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            sha.TransformBlock(buffer, 0, read, null, 0);
+        }
+        sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        var after = new FileInfo(path);
+
+        if (before.Length != after.Length || before.LastWriteTimeUtc != after.LastWriteTimeUtc)
+        {
+            throw new InvalidOperationException($"해시 중 파일 변경 감지: {path}");
+        }
+        return new FullHashResult(Convert.ToHexString(sha.Hash ?? Array.Empty<byte>()), after.Length);
+    }
+
+    private static FileStream OpenReadShared(string path) => new(
+        path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+        bufferSize: 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    private static void ReadExactly(FileStream stream, byte[] buffer, int offset, CancellationToken ct)
+    {
+        int total = 0;
+        while (total < buffer.Length)
+        {
+            ct.ThrowIfCancellationRequested();
+            var read = stream.Read(buffer, offset + total, buffer.Length - total);
+            if (read == 0)
+            {
+                break;
+            }
+            total += read;
+        }
+    }
+}
