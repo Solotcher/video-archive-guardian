@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: T041 (PRD — visual/audio fingerprint providers)
-state: IN_PROGRESS (Phase 1 — T040 완료)
+active_task: T042 (PRD — candidate indexes)
+state: IN_PROGRESS (Phase 1 — T041 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-015 — T040 MediaWorker 커밋)
-last_completed_task: T040 — MediaWorker(격리 프로세스, bounded pipe, timeout, cancellation, ArgumentList injection 방지, ProbeFfmpeg·ExtractPcm·ExtractGrayFrames), ResourceManager(전역+디스크 그룹 상한, Drain/Resume), 테스트 79개 전부 통과(실패 0)
-changed_files: src/Archive.Application/MediaWorker.cs, src/Archive.Application/ResourceManager.cs, tests/Unit/MediaWorkerTests.cs, tests/Unit/ResourceManagerTests.cs, docs/tasks/T040-MediaWorker.md, docs/STATUS.md
+checkpoint_commit: (CP-016 — T041 Fingerprints 커밋)
+last_completed_task: T041 — fpcalc v1.6.2 확정(SHA-256), AudioFingerprinter(-length 명시, FINGERPRINT 파싱, 캐시), VisualFingerprinter(16×16 DCT pHash 64비트, 해밍, 캐시), Chromaprint 최소 분석 창 실측(-length 2 → Empty fingerprint 오류), 테스트 85개 전부 통과(실패 0)
+changed_files: src/Archive.Application/AudioFingerprinter.cs, src/Archive.Application/VisualFingerprinter.cs, src/Archive.Application/MediaWorker.cs(Run internal), tests/Unit/FingerprintTests.cs, third_party/DEPENDENCIES.md, .gitignore, docs/tasks/T041-Fingerprints.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: T041 착수 — **fpcalc v1.6.2 확보 선행**(LGPL 빌드 다운로드→SHA-256→DEPENDENCIES.md) → VisualFingerprint(PDQ 어댑터 or pHash)·AudioFingerprint(Chromaprint raw)
-next_task: T041 → T042 (candidate indexes — recall vs brute baseline)
+resume_from_exact_step: T042 착수 — candidate indexes (versioned index, bounded memory, top-K/overflow, recall vs brute baseline — PRD §7.3·M09). PDQ C++ 어댑터는 별도 후속 TASK
+next_task: T042 → T050 (temporal alignment/piecewise)
 ```
 
 ## Phase 0 진행 현황

@@ -92,7 +92,7 @@ public sealed class MediaWorker
     }
 
     /// <summary>공통 격리 실행기 — bounded stdout, timeout, cancellation, exit code 검증.</summary>
-    private (byte[] Stdout, string Stderr) Run(
+    internal (byte[] Stdout, string Stderr) Run(
         string exe, IReadOnlyList<string> args, long maxOutputBytes, CancellationToken ct)
     {
         var startInfo = new ProcessStartInfo

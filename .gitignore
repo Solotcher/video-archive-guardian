@@ -50,3 +50,6 @@ obj/
 .vs/
 .idea/
 *.user
+
+# 외부 도구 바이너리 (SHA-256만 DEPENDENCIES.md에 기록)
+third_party/tools/
