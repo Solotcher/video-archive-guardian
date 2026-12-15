@@ -89,36 +89,48 @@ public sealed class CrossVolumeCopier
         string opId, string quarantineId, string sourcePath, string finalPath, string partialPath,
         string expectedHash, PlanDraft plan, CancellationToken ct)
     {
+        FileStream? sourceHandle = null;
         try
         {
-            // VERIFIED_SOURCE_KEEPERS
+            // ---- VERIFIED_SOURCE_KEEPERS — keeper 잠금·신원 검증(AUD-001) + source TOCTOU 방어 ----
             ct.ThrowIfCancellationRequested();
-            if (!File.Exists(sourcePath))
-            {
-                throw new FileNotFoundException("source 소실", sourcePath);
-            }
-            var sourceHash = ExactHasher.ComputeFull(sourcePath, ct);
-            if (sourceHash.Hex != expectedHash)
-            {
-                throw new InvalidDataException("source 해시 불일치");
-            }
+
             foreach (var keeper in plan.Items.Where(i => i.Action == PlanItemAction.Keep))
             {
                 if (!File.Exists(keeper.OriginalPath))
                 {
                     throw new FileNotFoundException($"keeper 소실(keeper lock): {keeper.OriginalPath}");
                 }
+                using var keeperHandle = ExactHasher.OpenLockedRead(keeper.OriginalPath);
+                var keeperHash = ExactHasher.ComputeFullFromStream(keeperHandle, ct);
+                if (keeperHash.Hex != expectedHash)
+                {
+                    throw new InvalidDataException($"keeper 내용이 계획 시점과 다름 — exact 관계 붕괴: {keeper.OriginalPath}");
+                }
+                var keeperCache = GetCachedSha256(keeper.VersionId);
+                if (keeperCache is not null && keeperCache != keeperHash.Hex)
+                {
+                    throw new InvalidDataException($"keeper 캐시 해시 불일치: {keeper.OriginalPath}");
+                }
+            }
+
+            // source: 쓰기 잠금 획득 — 복사 완료까지 핸들 유지(TOCTOU 방어)
+            sourceHandle = ExactHasher.OpenLockedRead(sourcePath);
+            var sourceHash = ExactHasher.ComputeFullFromStream(sourceHandle, ct);
+            if (sourceHash.Hex != expectedHash)
+            {
+                throw new InvalidDataException("source 해시 불일치");
             }
             SetPhase(opId, "VERIFIED_SOURCE_KEEPERS");
 
-            // COPYING — .partial exclusive 생성 (CreateNew: 이미 있으면 실패 — 임의 덮어쓰기 금지)
+            // COPYING — 잠금 핸들에서 직접 .partial로 복사 (CreateNew: 임의 덮어쓰기 금지)
             SetPhase(opId, "COPYING");
-            using (var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
             using (var dest = new FileStream(partialPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
+                sourceHandle.Seek(0, SeekOrigin.Begin);
                 var buffer = new byte[1024 * 1024];
                 int read;
-                while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+                while ((read = sourceHandle.Read(buffer, 0, buffer.Length)) > 0)
                 {
                     ct.ThrowIfCancellationRequested(); // 취소·disk full 등 IO 오류는 아래 catch에서 처리
                     dest.Write(buffer, 0, read);
@@ -158,6 +170,10 @@ public sealed class CrossVolumeCopier
             // INV-06: 실패 시 source 유지, .partial 유지(임의 삭제 금지), Recovery가 판정
             SetQuarantineState(quarantineId, "FAILED", e.Message);
             return (GetPhase(opId), false, e.Message);
+        }
+        finally
+        {
+            sourceHandle?.Dispose(); // 복사 완료 후 잠금 반납 — source는 유지(MVP)
         }
     }
 

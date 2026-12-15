@@ -52,6 +52,31 @@ public static class ExactHasher
     }
 
     /// <summary>
+    /// 감사 AUD-001 — **쓰기 차단 잠금** 핸들을 획득한다. FileShare.Read|Delete 구성으로
+    /// (a) 다른 프로세스의 **쓰기는 차단**(내용 변경 방지 — TOCTOU 방어), (b) Delete 공유 허용은
+    /// 자신의 File.Move(rename)를 가능하게 하기 위함이며, 핸들은 파일 객체를 추적하므로
+    /// rename 후에도 같은 핸들로 내용 재검증이 가능하다. 잠금 획득 실패는 IOException — fail closed.
+    /// </summary>
+    public static FileStream OpenLockedRead(string path) => new(
+        path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+        bufferSize: 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    /// <summary>열린 스트림(잠금 핸들)에서 SHA-256 전체 해시를 계산한다.</summary>
+    public static FullHashResult ComputeFullFromStream(Stream stream, CancellationToken ct = default)
+    {
+        using var sha = SHA256.Create();
+        var buffer = new byte[1024 * 1024];
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            sha.TransformBlock(buffer, 0, read, null, 0);
+        }
+        sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        return new FullHashResult(Convert.ToHexString(sha.Hash ?? Array.Empty<byte>()), stream.Length);
+    }
+
+    /// <summary>
     /// SHA-256 전체 해시. 계산 직전·직후의 (size, mtime)이 다르면 파일이 해시 중 변경된 것이므로
     /// 예외로 실패한다 (PRD M04 pre/post identity — 잘못된 해시 캐싱 방지).
     /// </summary>

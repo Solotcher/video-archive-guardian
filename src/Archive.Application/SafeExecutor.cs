@@ -94,43 +94,59 @@ public sealed class SafeExecutor
     private (string Phase, bool Success, string? Error) RunPhases(
         string opId, string quarantineId, string sourcePath, string destPath, string expectedHash, PlanDraft plan, CancellationToken ct)
     {
+        FileStream? sourceHandle = null;
         try
         {
-            // VERIFIED_SOURCE_KEEPERS — source 재검증 + keeper lock (PRD §14.2 처리 직전 재확인)
+            // ---- VERIFIED_SOURCE_KEEPERS — keeper 잠금·신원 검증(AUD-001) + source TOCTOU 방어 ----
             ct.ThrowIfCancellationRequested();
-            if (!File.Exists(sourcePath))
-            {
-                throw new FileNotFoundException("source 소실", sourcePath);
-            }
-            var sourceHash = ExactHasher.ComputeFull(sourcePath, ct);
-            if (sourceHash.Hex != expectedHash)
-            {
-                throw new InvalidDataException("source 해시 불일치 — 변경된 파일은 격리하지 않는다");
-            }
+
+            // (1) keeper 검증: 쓰기 잠금 획득(FileShare.Read) → 잠금 상태에서 실해시 계산 →
+            //     계획 시점 기대 해시(expectedHash, 임의 확정 금지)와 대조. exact 관계 재확인.
             foreach (var keeper in plan.Items.Where(i => i.Action == PlanItemAction.Keep))
             {
                 if (!File.Exists(keeper.OriginalPath))
                 {
                     throw new FileNotFoundException($"keeper 소실(keeper lock): {keeper.OriginalPath}");
                 }
+                using var keeperHandle = ExactHasher.OpenLockedRead(keeper.OriginalPath);
+                var keeperHash = ExactHasher.ComputeFullFromStream(keeperHandle, ct);
+                if (keeperHash.Hex != expectedHash)
+                {
+                    throw new InvalidDataException(
+                        $"keeper 내용이 계획 시점과 다름 — exact 관계 붕괴(격리 중단): {keeper.OriginalPath}");
+                }
+                var keeperCache = GetCachedSha256(keeper.VersionId);
+                if (keeperCache is not null && keeperCache != keeperHash.Hex)
+                {
+                    throw new InvalidDataException($"keeper 캐시 해시 불일치: {keeper.OriginalPath}");
+                }
+            }
+
+            // (2) source: 쓰기 잠금 획득 — 검증부터 이동(renamed)까지 핸들을 유지해 TOCTOU 방어.
+            sourceHandle = ExactHasher.OpenLockedRead(sourcePath);
+            var sourceHash = ExactHasher.ComputeFullFromStream(sourceHandle, ct);
+            if (sourceHash.Hex != expectedHash)
+            {
+                throw new InvalidDataException("source 해시 불일치 — 변경된 파일은 격리하지 않는다");
             }
             SetPhase(opId, "VERIFIED_SOURCE_KEEPERS");
 
-            // RENAME_INTENT → RENAMED (no replace, same volume)
+            // ---- RENAME_INTENT → RENAMED (no replace, same volume — 잠금 핸들 유지) ----
             SetPhase(opId, "RENAME_INTENT");
             File.Move(sourcePath, destPath, overwrite: false);
             SetPhase(opId, "RENAMED");
 
-            // VERIFIED_DEST
+            // ---- VERIFIED_DEST — 같은 잠금 핸들로 재검증(rename 후 핸들은 동일 파일 객체를 가리킨다) ----
             ct.ThrowIfCancellationRequested();
-            var destHash = ExactHasher.ComputeFull(destPath, ct);
+            sourceHandle.Seek(0, SeekOrigin.Begin);
+            var destHash = ExactHasher.ComputeFullFromStream(sourceHandle, ct);
             if (destHash.Hex != expectedHash)
             {
                 throw new InvalidDataException("dest 해시 불일치 — 이동 검증 실패");
             }
             SetPhase(opId, "VERIFIED_DEST");
 
-            // COMMITTED
+            // ---- COMMITTED ----
             SetPhase(opId, "COMMITTED");
             SetQuarantineState(quarantineId, "COMMITTED");
             return ("COMMITTED", true, null);
@@ -140,6 +156,10 @@ public sealed class SafeExecutor
             // INV-06: 실패는 보존 우선 — 파일을 임의로 되돌리거나 삭제하지 않고 Recovery가 판정한다.
             SetQuarantineState(quarantineId, "FAILED", e.Message);
             return (GetPhase(opId), false, e.Message);
+        }
+        finally
+        {
+            sourceHandle?.Dispose(); // 모든 단계 완료 후 잠금 반납
         }
     }
 

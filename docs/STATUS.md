@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: (없음 — Phase 1 TASK 전체 완료, 사용자 검토 대기)
-state: 완료 (Phase 1 — T080 포함 전체 완료)
+active_task: AUD-002 (next.md — 최소 복제 수 정책 수정)
+state: IN_PROGRESS (감사 보완 STEP 01 — AUD-001 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-025 — T080 Release 커밋)
-last_completed_task: T080 — SBOM(CycloneDX 1.5, drift 검증 테스트 4개 통과), publish-offline.ps1(self-contained exe 생성·manifest 실측), docs/recovery.md, docs/user-guide.md, clean VM 미실측 명시
-changed_files: sbom/cyclonedx.json, tests/Unit/SbomTests.cs, scripts/publish-offline.ps1, docs/recovery.md, docs/user-guide.md, .gitignore, docs/tasks/T080-Release.md, docs/STATUS.md
+checkpoint_commit: (CP-024 — AUD-001 커밋)
+last_completed_task: AUD-001 — keeper 쓰기 잠금(FileShare.Read|Delete)·실해시 재검증·캐시 대조, source 잠금 유지 TOCTOU 방어(잠금 핸들로 rename+재검증), CrossVolume 동일 적용 — TDD(재현 4/6 실패 실측→GREEN), 테스트 154개 전부 통과
+changed_files: src/Archive.Application/SafeExecutor.cs, src/Archive.Application/CrossVolumeCopier.cs, src/Archive.Application/ExactHasher.cs, tests/Unit/Aud001KeeperTests.cs, docs/audit/AUDIT-001.md, docs/checkpoints/CP-024-aud001.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공

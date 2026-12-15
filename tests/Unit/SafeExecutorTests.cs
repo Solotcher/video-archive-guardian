@@ -45,7 +45,7 @@ public class SafeExecutorTests : IDisposable
 
         var outcome = executor.ExecuteQuarantine(plan, candidate, _quarantine);
 
-        Assert.True(outcome.Success);
+        Assert.True(outcome.Success, $"격리 실패: phase={outcome.Phase}, error={outcome.Error}");
         Assert.Equal("COMMITTED", outcome.Phase);
         Assert.False(File.Exists(candidate.OriginalPath));            // 원래 자리는 비움
         Assert.True(File.Exists(keeper.OriginalPath));                // keeper 유지
