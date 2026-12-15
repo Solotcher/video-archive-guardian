@@ -6,24 +6,24 @@
 
 ```text
 project_prd_version: 1.0
-phase: P1 개발 (next3.md - 3차 감사·P1 계획서 v3.0, §13 세션 범위 완료)
-active_task: 없음 - next3.md §13 범위 완료, 독립 검수 요청 대기
-state: HOLD (P1-013 통합 파이프라인 진입 전 사용자 검토 필수)
+phase: P1 개발 (next3.md — P1-013 통합 분석 파이프라인 증분 진행 중)
+active_task: P1-013 Stage 7(후보 검색) 착수 전
+state: 진행 (Stage 2·5·6 연결 완료, Stage 7~12 잔여)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: CP-044 (P1-011 보완 완료 — 드리프트·불연속 PTS 분류)
-last_completed_task: P1-011 보완 — ClassifyMotion(드리프트 선형 오프셋 분류·piecewise 편집·상수), 불연속 PTS 세그먼트 경계 처리. 이전: RGA-007 검증 복사 경로 실측(volumeResolver 주입, .partial→해시검증→rename→원본삭제) + P1-010 물리 디스크 매핑(IOCTL)·동시성 게이트·증분 스캔 1000파일 실측 + P1-011 10만 히트 469ms + P1-012 10만 지문 add 584ms·p95 429µs + PDQ 검토 보고(보류). 테스트 294개 전부 통과 지문 인덱스 posting 상한 실제 적용(도달 후 추가 중단), RemoveVersion(파일 단위 삭제), HitCount·TopKTruncated 명시, AlgorithmVersion·파라미터 노출 - 테스트 275개 전부 통과(2회 연속)
-changed_files(세션): FileMutationGate.cs(신규), SafeExecutor/CrossVolumeCopier/Recovery(P1-000 게이트), NativeFileId(GetIdFromHandle·RenameByHandle), ExactHasher(GetFsFileIdFromHandle), Scanner(P1-010 재작성), TemporalAligner(P1-011), CandidateIndex(P1-012), Database.cs, tests 8개 신규
-contracts_or_ADR_changes: DB 스키마 v2 유지 + operations.related_op_id. 신규 의존성 없음. InternalsVisibleTo(Unit) 추가
+checkpoint_commit: CP-047 (P1-013 Stage 6 오디오 지문 연결, 커밋 6dbeb6c)
+last_completed_task: P1-013 Stage 6 — 오디오 지문 생성 연결(fpcalc -raw·-length 0 전체 분석, Balanced/Deep, 파일 단위 실패 집계, Win32Exception 포함), fpcalc 저장소 경로 탐색·PATH 폴백. 이전: Stage 2(ffprobe 메타데이터, 2343941)·Stage 5(영상 지문, fba24a3)·분석 모드(dc7bff5)·1차 증분(733c05b), Ga003 동시 복구 레이스 해결(85bad3c)
+changed_files(세션): AnalysisPipeline.cs(Stage 6 블록·FindFpcalc·Win32Exception 필터), AudioFingerprinter.cs(fpcalc 경로 폴백), tests P1013PipelineTests.cs(+3)
+contracts_or_ADR_changes: DB 스키마 v2 유지. 신규 의존성 없음(fpcalc 1.6.2는 기존 동봉본 사용)
 commands_run_and_exit_codes:
-  - dotnet test → 성공(275/275, 건너뜀 0)
-  - git commit/push → 성공(main = origin/main)
-tests_passed / failed / not_run: 299 / 0 / 0 (dotnet test 실측, 병렬화 비활성화)
-fixture_and_dependency_versions: .NET 10, xUnit, Microsoft.Data.Sqlite - repo 고정
-safety_invariants_verified: P1-000 파일 변경 잠금(3 진입점 차단·원본 무변화 실측), INV-01~07 유지
-known_risks_or_blockers: 실물리 타 볼륨 실측 미검증(resolver 주입 대체), PDQ 채택 보류, RGA-002 rename PoC 간헐 실패(백신 실시간 검사 간섭 — 백오프 재시도 완화, 재현 시 Win32Error 확인), P1-013 잔여 Stage 4~12·GUI 연결은 후속 세션 - 상세: docs/audit/AUDIT-003.md
-resume_from_exact_step: 독립 검수 응답 대기 - 승인 시 P1-013(통합 분석 파이프라인) 착수
-next_task: P1-013 (사용자 검토 승인 후) - P1-014~016, GATE B
+  - dotnet test → 성공(304/304, 건너뜀 0)
+  - git commit/push → 성공(6dbeb6c, main = origin/main)
+tests_passed / failed / not_run: 304 / 0 / 0 (dotnet test 실측, 병렬화 비활성화)
+fixture_and_dependency_versions: .NET 10, xUnit, Microsoft.Data.Sqlite, fpcalc 1.6.2(동봉) - repo 고정
+safety_invariants_verified: P1-000 파일 변경 잠금 유지(분석 파이프라인 읽기 전용), INV-01~07 유지
+known_risks_or_blockers: 실물리 타 볼륨 실측 미검증(resolver 주입 대체), PDQ 채택 보류, RGA-002 rename PoC 간헐 실패(백신 간섭 — 백오프 완화), fpcalc 멀티트랙은 첫 트랙만(실측 — 독립 처리는 Stage 12 전 과제), Stage 4 미연결로 지문이 전체 대상 실행(Stage 4 도입 시 게이트 전환)
+resume_from_exact_step: P1-013 Stage 7(후보 검색) 착수 - AUDIT-003 P1-013 잔여 계획 참조
+next_task: P1-013 Stage 7~12 → GUI 연결 - P1-014~016, GATE B
 ```
 
 ## Phase 0 진행 현황
