@@ -35,8 +35,9 @@ public class P1013CandidateSearchTests : IDisposable
         var report = new AnalysisPipeline(_db).Analyze([_root], AnalysisMode.Deep);
 
         Assert.True(report.FingerprintCandidates >= 1, $"후보 미산출: {report.FingerprintCandidates}");
-        Assert.Equal(1, CountEdges("same-a.mkv", "same-b.mkv")); // 동일 콘텐츠 → 후보 쌍
-        Assert.Equal(0, CountEdges("same-a.mkv", "other.mkv"));  // 다른 콘텐츠 → 비후보
+        // 같은 Analyze 실행에서 Stage 8이 상태를 갱신하므로 상태 불문 source_flags로 조회한다
+        Assert.Equal(1, CountVisualLshEdges("same-a.mkv", "same-b.mkv")); // 동일 콘텐츠 → 후보 쌍
+        Assert.Equal(0, CountVisualLshEdges("same-a.mkv", "other.mkv"));  // 다른 콘텐츠 → 비후보
     }
 
     [Fact]
@@ -46,11 +47,11 @@ public class P1013CandidateSearchTests : IDisposable
         CreateVideo("same-b.mkv", "testsrc2", width: 160, height: 90, seconds: 20);
 
         new AnalysisPipeline(_db).Analyze([_root], AnalysisMode.Deep);
-        var first = CountAllCandidateEdges();
+        var first = CountAllVisualLshEdges();
         Assert.True(first >= 1, $"1차 후보 미산출: {first}");
 
         new AnalysisPipeline(_db).Analyze([_root], AnalysisMode.Deep); // 지문 캐시 재사용 재실행
-        Assert.Equal(first, CountAllCandidateEdges());
+        Assert.Equal(first, CountAllVisualLshEdges());
     }
 
     [Fact]
@@ -62,7 +63,7 @@ public class P1013CandidateSearchTests : IDisposable
         var report = new AnalysisPipeline(_db).Analyze([_root], AnalysisMode.Quick);
 
         Assert.Equal(0, report.FingerprintCandidates);
-        Assert.Equal(0, CountAllCandidateEdges());
+        Assert.Equal(0, CountAllVisualLshEdges());
     }
 
     private void CreateVideo(string name, string pattern, int width, int height, double seconds)
@@ -102,24 +103,24 @@ public class P1013CandidateSearchTests : IDisposable
         return (cmd.ExecuteScalar() as string) ?? throw new InvalidOperationException($"버전 미발견: {fileName}");
     }
 
-    private int CountEdges(string fileA, string fileB)
+    private int CountVisualLshEdges(string fileA, string fileB)
     {
         var ids = new[] { VersionIdOf(fileA), VersionIdOf(fileB) };
         var (a, b) = string.CompareOrdinal(ids[0], ids[1]) <= 0 ? (ids[0], ids[1]) : (ids[1], ids[0]);
         using var cmd = _db.Connection.CreateCommand();
         cmd.CommandText = """
             SELECT COUNT(*) FROM candidate_edges
-            WHERE state = 'FINGERPRINT_CANDIDATE' AND version_a = $a AND version_b = $b;
+            WHERE source_flags = 'visual-lsh' AND version_a = $a AND version_b = $b;
             """;
         cmd.Parameters.AddWithValue("$a", a);
         cmd.Parameters.AddWithValue("$b", b);
         return Convert.ToInt32(cmd.ExecuteScalar());
     }
 
-    private int CountAllCandidateEdges()
+    private int CountAllVisualLshEdges()
     {
         using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = "SELECT COUNT(*) FROM candidate_edges WHERE state = 'FINGERPRINT_CANDIDATE';";
+        cmd.CommandText = "SELECT COUNT(*) FROM candidate_edges WHERE source_flags = 'visual-lsh';";
         return Convert.ToInt32(cmd.ExecuteScalar());
     }
 }

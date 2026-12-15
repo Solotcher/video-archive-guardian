@@ -29,7 +29,7 @@ public sealed class AnalysisPipeline
     public AnalysisReport Analyze(IReadOnlyList<string> roots, AnalysisMode mode = AnalysisMode.Quick, CancellationToken cancellation = default)
     {
         var scanner = new Scanner(_db);
-        int files = 0, failed = 0, fingerprintCandidates = 0;
+        int files = 0, failed = 0, fingerprintCandidates = 0, crossConflicts = 0;
         foreach (var root in roots)
         {
             var rootId = scanner.RegisterRoot(root);
@@ -95,6 +95,10 @@ public sealed class AnalysisPipeline
 
             // P1-013 — Stage 7(후보 검색): 영상 지문 LSH 후보 쌍 산출(조사 대상 — 판정은 Stage 8+).
             fingerprintCandidates = new FingerprintCandidateSearcher(_db).Search(cancellation);
+
+            // P1-013 — Stage 8(영상·오디오 교차 검증): 후보 쌍 실제 오디오 비교 — 상충은 REVIEW/HOLD 대상.
+            crossConflicts = new CrossValidationRunner(_db,
+                new AudioFingerprinter(_db, worker, _fpcalcPath ?? FindFpcalc())).Validate(cancellation).Conflicts;
         }
         var groups = new List<ExactGroupReport>();
         using (var cmd = _db.Connection.CreateCommand())
@@ -138,7 +142,8 @@ public sealed class AnalysisPipeline
             .OrderBy(x => x.Path, StringComparer.Ordinal)
             .ToList();
 
-        return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: failed, FingerprintCandidates: fingerprintCandidates);
+        return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: failed,
+            FingerprintCandidates: fingerprintCandidates, CrossConflicts: crossConflicts);
     }
 
     /// <summary>
@@ -203,4 +208,5 @@ public sealed record AnalysisReport(
     IReadOnlyList<RetentionRecommendation> Retentions,
     int Unresolved,
     int Failed,
-    int FingerprintCandidates);
+    int FingerprintCandidates,
+    int CrossConflicts);

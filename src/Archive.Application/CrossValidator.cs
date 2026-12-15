@@ -1,0 +1,148 @@
+using Archive.Storage;
+using Microsoft.Data.Sqlite;
+using System.Numerics;
+
+namespace Archive.Application;
+
+/// <summary>오디오 지문 비교 판정. Uncertain에는 저정보(무음·반복음)가 포함된다.</summary>
+public enum AudioMatchState { Same, Different, Uncertain, NoEvidence }
+
+/// <summary>오디오 지문 비교 결과 — 매치율·다양성은 관측용, State만 판정 재료다.</summary>
+public sealed record AudioComparison(AudioMatchState State, double MatchRatio, double Diversity, bool LowInfo);
+
+/// <summary>
+/// P1-013 Stage 8 — 후보 쌍의 영상·오디오 교차 검증(next3.md §7).
+/// - LSH 후보(영상 합치)에 실제 오디오 비교를 수행한다 — 지문 생성만으로 오디오 비교를 완료 처리하지 않는다.
+/// - 무음·저정보 오디오는 구분한다(합성 실측: 다양성 0.02 vs 리치 0.93+) — 사인·무음의 해시 우연 일치를
+///   오디오 합치 근거로 쓰지 않는다(음악 반복·무음 오탐 방어).
+/// - 판정: 영상 합치+오디오 합치 → CROSS_VERIFIED, 오디오 상이 → CROSS_CONFLICT(REVIEW/HOLD 대상),
+///   오디오 근거 없음·저정보 → CROSS_INCONCLUSIVE. 후보는 여전히 "조사 대상"이며 Verified 승격은 Stage 9~11이다.
+/// - 임계값(0.9/0.5·다양성 0.5·청크 허용 6)은 합성 실측(동일 1.0/이종 0.10) 기준의 실험 기본값이다(PRD §10.1).
+/// </summary>
+public static class CrossValidator
+{
+    public const string VerifiedState = "CROSS_VERIFIED";
+    public const string ConflictState = "CROSS_CONFLICT";
+    public const string InconclusiveState = "CROSS_INCONCLUSIVE";
+
+    /// <summary>정렬 청크 단위 raw 지문 비교(순수 함수 — 오프셋 무시, 시간축 정렬은 Stage 9).</summary>
+    public static AudioComparison CompareAudio(uint[] a, uint[] b, int chunkTolerance = 6)
+    {
+        var n = Math.Min(a.Length, b.Length);
+        if (n == 0)
+        {
+            return new AudioComparison(AudioMatchState.NoEvidence, 0, 0, LowInfo: false);
+        }
+
+        // 저정보 구분 — 두 배열 중 하나라도 반복값이 지배하면 비교 근거 없음(무음·반복음 오탐 방어)
+        var diversity = Math.Min(DistinctRatio(a, n), DistinctRatio(b, n));
+        if (diversity < 0.5)
+        {
+            return new AudioComparison(AudioMatchState.Uncertain, MatchRatio(a, b, n, chunkTolerance), diversity, LowInfo: true);
+        }
+
+        var ratio = MatchRatio(a, b, n, chunkTolerance);
+        var state = ratio >= 0.9 ? AudioMatchState.Same
+            : ratio <= 0.5 ? AudioMatchState.Different
+            : AudioMatchState.Uncertain;
+        return new AudioComparison(state, ratio, diversity, LowInfo: false);
+    }
+
+    private static double DistinctRatio(uint[] values, int n)
+    {
+        var seen = new HashSet<uint>();
+        for (int i = 0; i < n; i++)
+        {
+            seen.Add(values[i]);
+        }
+        return (double)seen.Count / n;
+    }
+
+    private static double MatchRatio(uint[] a, uint[] b, int n, int tolerance)
+    {
+        var matches = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (BitOperations.PopCount(a[i] ^ b[i]) <= tolerance)
+            {
+                matches++;
+            }
+        }
+        return (double)matches / n;
+    }
+}
+
+/// <summary>Stage 8 실행기 — FINGERPRINT_CANDIDATE 쌍을 순회해 오디오 교차 검증으로 상태를 갱신한다(멱등).</summary>
+public sealed class CrossValidationRunner
+{
+    private readonly Database _db;
+    private readonly AudioFingerprinter _audio;
+
+    public CrossValidationRunner(Database db, AudioFingerprinter audio)
+    {
+        _db = db;
+        _audio = audio;
+    }
+
+    /// <summary>검증 실행 — (verified, conflicts, inconclusive) 이번 실행 갱신 수.</summary>
+    public (int Verified, int Conflicts, int Inconclusive) Validate(CancellationToken ct = default)
+    {
+        int verified = 0, conflicts = 0, inconclusive = 0;
+        foreach (var (edgeId, a, b) in CandidatePairs())
+        {
+            ct.ThrowIfCancellationRequested();
+            var fa = _audio.GetCached(a);
+            var fb = _audio.GetCached(b);
+            var comparison = fa is null || fb is null
+                ? new AudioComparison(AudioMatchState.NoEvidence, 0, 0, LowInfo: false)
+                : CrossValidator.CompareAudio(fa.RawFingerprint, fb.RawFingerprint);
+
+            var state = comparison.State switch
+            {
+                AudioMatchState.Same => CrossValidator.VerifiedState,
+                AudioMatchState.Different => CrossValidator.ConflictState,
+                _ => CrossValidator.InconclusiveState, // Uncertain(저정보 포함)·NoEvidence — 오디오 근거 없음
+            };
+            if (UpdateEdgeState(edgeId, state))
+            {
+                switch (state)
+                {
+                    case CrossValidator.VerifiedState: verified++; break;
+                    case CrossValidator.ConflictState: conflicts++; break;
+                    default: inconclusive++; break;
+                }
+            }
+        }
+        return (verified, conflicts, inconclusive);
+    }
+
+    /// <summary>현재 버전 간 FINGERPRINT_CANDIDATE 쌍만 대상(INV-05 — 과거 버전 제외).</summary>
+    private List<(long EdgeId, string A, string B)> CandidatePairs()
+    {
+        var pairs = new List<(long, string, string)>();
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT e.edge_id, e.version_a, e.version_b
+            FROM candidate_edges e
+            JOIN files fa ON fa.current_version = e.version_a
+            JOIN files fb ON fb.current_version = e.version_b
+            WHERE e.state = 'FINGERPRINT_CANDIDATE'
+            ORDER BY e.edge_id;
+            """;
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            pairs.Add((r.GetInt64(0), r.GetString(1), r.GetString(2)));
+        }
+        return pairs;
+    }
+
+    private bool UpdateEdgeState(long edgeId, string state)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "UPDATE candidate_edges SET state = $s WHERE edge_id = $id AND state = 'FINGERPRINT_CANDIDATE';";
+        cmd.Parameters.AddWithValue("$s", state);
+        cmd.Parameters.AddWithValue("$id", edgeId);
+        return cmd.ExecuteNonQuery() > 0;
+    }
+}

@@ -108,17 +108,16 @@ public sealed class FingerprintCandidateSearcher
         return frames;
     }
 
-    /// <summary>후보 edge 저장(중복 방지). 신규 저장 시 true.</summary>
+    /// <summary>후보 edge 저장(중복 방지 — 동일 쌍의 기존 visual-lsh edge는 상태가 바뀌었어도 재생성하지 않는다). 신규 저장 시 true.</summary>
     private bool UpsertEdge(string a, string b, int minHamming)
     {
         using var check = _db.Connection.CreateCommand();
         check.CommandText = """
             SELECT COUNT(*) FROM candidate_edges
-            WHERE version_a = $a AND version_b = $b AND state = $s;
+            WHERE version_a = $a AND version_b = $b AND source_flags = 'visual-lsh';
             """;
         check.Parameters.AddWithValue("$a", a);
         check.Parameters.AddWithValue("$b", b);
-        check.Parameters.AddWithValue("$s", EdgeState);
         if ((long)(check.ExecuteScalar() ?? 0L) > 0)
         {
             return false;
