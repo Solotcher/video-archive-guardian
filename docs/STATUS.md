@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: T051 (PRD — coverage/track verification)
-state: IN_PROGRESS (Phase 1 — T050 완료, TDD)
+active_task: T052 (PRD — quality metrics/upscale suspicion)
+state: IN_PROGRESS (Phase 1 — T051 완료, TDD)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-018 — T050 TemporalAligner 커밋)
-last_completed_task: T050 — TemporalAligner(오프셋 히스토그램 투표, 다중 가설 탐욕 채택, piecewise 분할, minSegmentHits) — TDD(RED 6/6→GREEN), split/repeat fixtures 충족, 테스트 97개 전부 통과(실패 0)
-changed_files: src/Archive.Application/TemporalAligner.cs, tests/Unit/TemporalAlignerTests.cs, docs/tasks/T050-Temporal.md, docs/STATUS.md
+checkpoint_commit: (CP-019 — T051 Coverage 커밋)
+last_completed_task: T051 — CoverageVerifier(히트 간격 maxGap 연결 정책, Verified/Unknown partition 누수 없음, 보수적 하한, ratio null=측정불가, IntervalSet 재사용) + TrackVerifier(유형별 구분, Unknown fail closed, HasUniqueTrack INV-02) — TDD(RED 9/9→GREEN), 테스트 106개 전부 통과(실패 0)
+changed_files: src/Archive.Application/CoverageVerifier.cs, tests/Unit/CoverageVerifierTests.cs, docs/tasks/T051-Coverage.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: T051 착수 — coverage/track verification (boundary refinement, gaps, unique/unknown propagation, tracks — PRD §8.2·M11, INV-01)
-next_task: T051 → T052 (quality metrics/upscale suspicion)
+resume_from_exact_step: T052 착수 — quality metrics/upscale suspicion (known reference ranking, unknown cases — PRD §9·M12)
+next_task: T052 → T053 (multi-file planner/review)
 ```
 
 ## Phase 0 진행 현황
