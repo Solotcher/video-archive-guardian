@@ -97,21 +97,26 @@ public sealed class CrossVolumeCopier
             tx.Commit();
         }
 
-        var outcome = RunPhases(opId, quarantineId, evidence.OriginalPath, finalPath, partialPath, evidence.Sha256, planId, ct);
+        var outcome = RunPhases(opId, quarantineId, versionId, evidence.OriginalPath, finalPath, partialPath, evidence.Sha256, planId, ct);
         return new CopyOutcome(opId, quarantineId, outcome.Phase, outcome.Success, outcome.Error);
     }
 
     private (string Phase, bool Success, string? Error) RunPhases(
-        string opId, string quarantineId, string sourcePath, string finalPath, string partialPath,
+        string opId, string quarantineId, string versionId, string sourcePath, string finalPath, string partialPath,
         string expectedHash, string planId, CancellationToken ct)
     {
         FileStream? sourceHandle = null;
         try
         {
-            // ---- VERIFIED_SOURCE_KEEPERS — keeper 잠금·신원 검증(AUD-001) ----
+            // ---- VERIFIED_SOURCE_KEEPERS — 후보별 keeper(GA-001) 잠금·신원 검증 ----
             ct.ThrowIfCancellationRequested();
 
-            foreach (var (keeperVersion, keeperPath) in _gate.KeeperVersions(planId))
+            var keepers = _gate.KeeperVersionsForItem(planId, versionId);
+            if (keepers.Count == 0)
+            {
+                throw new InvalidOperationException("keeper 의존 관계가 없어 실행할 수 없습니다(GA-001 fail closed).");
+            }
+            foreach (var (keeperVersion, keeperPath) in keepers)
             {
                 if (!File.Exists(keeperPath))
                 {

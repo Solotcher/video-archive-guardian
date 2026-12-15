@@ -79,6 +79,8 @@ SafeExecutor 및 CrossVolumeCopier는 반환된 모든 keeper를 현재 후보�
 완료 조건:  
 여러 중복 그룹이 존재하더라도 정상적인 그룹별 격리가 가능하며, 모든 실행 단계에서 최소 복제 수가 보장되어야 한다.
 
+**상태: 완료 (2026-12-16)** — RetentionPlanner가 그룹별 keeper 의존 관계를 plan_dependencies에 기록(생성 시점에 그룹별 keeper 확정 — 다른 그룹 keeper 참조 버그 수정), PlanGate.KeeperVersionsForItem이 후보별 직접 keeper만 반환(오프라인 keeper 포함해 소실 검증 우회 금지), keeper 의존 없음 시 fail closed, reserve_state에 MINCOPIES/KEEPRESERVE 기록, 동일 후보 중복 실행·상대 keeper 격이 계획 거부. TDD RED 4/5 재현→GREEN, 테스트 200/200. 미착수 잔여: 실행 직전 유효 복제 수 재계산은 keeper 잠금·해시 검증으로 부분 충족(다중 프로세스 예약은 AUD-003 PlanGate 연계 후속).
+
 ## 3. GA-002 — 파일 잠금 수명 및 실제 신원 기반 TOCTOU 방어
 
 우선순위: P0

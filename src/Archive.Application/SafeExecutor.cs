@@ -49,6 +49,13 @@ public sealed class SafeExecutor
         _volumeGate.RequireSameVolume(evidence.OriginalPath, quarantineRoot);
         _destGate.RequireDestOutsideScanRoots(quarantineRoot);
 
+        // ---- GA-001 게이트: 후보별 keeper 의존 관계 확인(저널 이전 fail closed) ----
+        var keepers = _gate.KeeperVersionsForItem(planId, versionId);
+        if (keepers.Count == 0)
+        {
+            throw new InvalidOperationException("keeper 의존 관계가 없어 실행할 수 없습니다(GA-001 fail closed).");
+        }
+
         var opId = "op-" + Guid.NewGuid().ToString("N")[..12];
         var quarantineId = "q-" + Guid.NewGuid().ToString("N")[..12];
         var destPath = Path.Combine(quarantineRoot, opId + Path.GetExtension(evidence.OriginalPath));
@@ -61,7 +68,7 @@ public sealed class SafeExecutor
         InsertJournal(opId, quarantineId, planId, itemId, evidence, destPath);
         MarkPlanItemState(planId, versionId, "EXECUTING");
 
-        var outcome = RunPhases(opId, quarantineId, evidence.OriginalPath, destPath, evidence.Sha256, planId, ct);
+        var outcome = RunPhases(opId, quarantineId, evidence.OriginalPath, destPath, evidence.Sha256, keepers, ct);
         if (outcome.Success)
         {
             MarkPlanItemExecuted(planId, versionId);
@@ -71,15 +78,15 @@ public sealed class SafeExecutor
 
     private (string Phase, bool Success, string? Error) RunPhases(
         string opId, string quarantineId, string sourcePath, string destPath, string expectedHash,
-        string planId, CancellationToken ct)
+        IReadOnlyList<(string VersionId, string Path)> keepers, CancellationToken ct)
     {
         FileStream? sourceHandle = null;
         try
         {
-            // ---- VERIFIED_SOURCE_KEEPERS — keeper 잠금·신원 검증(AUD-001) + source TOCTOU 방어 ----
+            // ---- VERIFIED_SOURCE_KEEPERS — 후보별 keeper(GA-001) 잠금·신원 검증 + source TOCTOU 방어 ----
             ct.ThrowIfCancellationRequested();
 
-            foreach (var (keeperVersion, keeperPath) in _gate.KeeperVersions(planId))
+            foreach (var (keeperVersion, keeperPath) in keepers)
             {
                 if (!File.Exists(keeperPath))
                 {

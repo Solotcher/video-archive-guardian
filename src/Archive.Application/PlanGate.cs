@@ -133,17 +133,17 @@ internal sealed class PlanGate
         return new ExecutionEvidence(versionId, (long)r[0], r.GetString(1), sha);
     }
 
-    /// <summary>keeper 목록(DB 기반) — 경로 포함. 소실 keeper는 실패 처리한다.</summary>
+    /// <summary>keeper 목록(DB 기반) — 경로 포함. 오프라인 keeper도 포함해 소실 검증을 우회할 수 없다.</summary>
     public List<(string VersionId, string Path)> KeeperVersions(string planId)
     {
         var list = new List<(string, string)>();
         using var cmd = _db.Connection.CreateCommand();
         cmd.CommandText = """
-            SELECT pi.candidate_version, p.original_path
+            SELECT pi.candidate_version, COALESCE(p.original_path, '(offline)')
             FROM plan_items pi
             JOIN file_versions v ON v.version_id = pi.candidate_version
             JOIN files f ON f.file_id = v.file_id
-            JOIN paths p ON p.file_id = f.file_id AND p.online = 1
+            LEFT JOIN paths p ON p.file_id = f.file_id AND p.online = 1
             WHERE pi.plan_id = $p AND pi.action = 'KEEP'
             ORDER BY p.original_path;
             """;
@@ -154,6 +154,50 @@ internal sealed class PlanGate
             list.Add((r.GetString(0), r.GetString(1)));
         }
         return list;
+    }
+
+    /// <summary>
+    /// GA-001 — 후보별 **직접 keeper 의존 관계**(plan_dependencies)만 반환한다.
+    /// 오프라인 keeper도 포함해 "조회에서 제외로 통과"를 방지하며, 후보와 동일 파일 객체
+    /// (동일 file_id)는 의존 관계로 기록되지 않았으므로 자연히 제외된다.
+    /// </summary>
+    public List<(string VersionId, string Path)> KeeperVersionsForItem(string planId, string candidateVersionId)
+    {
+        var list = new List<(string, string)>();
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT pd.keeper_version, COALESCE(p.original_path, '(offline)')
+            FROM plan_dependencies pd
+            JOIN plan_items pi ON pi.item_id = pd.item_id
+            JOIN file_versions kv ON kv.version_id = pd.keeper_version
+            JOIN files kf ON kf.file_id = kv.file_id
+            LEFT JOIN paths p ON p.file_id = kf.file_id
+            WHERE pi.plan_id = $p AND pi.candidate_version = $v
+              AND kf.file_id != (SELECT file_id FROM file_versions WHERE version_id = $v)
+            ORDER BY pd.dependency_id;
+            """;
+        cmd.Parameters.AddWithValue("$p", planId);
+        cmd.Parameters.AddWithValue("$v", candidateVersionId);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add((r.GetString(0), r.GetString(1)));
+        }
+        return list;
+    }
+
+    /// <summary>GA-001 — 후보의 keeper 의존 관계가 없으면 실행 거부용으로 정보를 반환한다.</summary>
+    public string? ReserveStateOf(string planId, string candidateVersionId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT pd.reserve_state FROM plan_dependencies pd
+            JOIN plan_items pi ON pi.item_id = pd.item_id
+            WHERE pi.plan_id = $p AND pi.candidate_version = $v LIMIT 1;
+            """;
+        cmd.Parameters.AddWithValue("$p", planId);
+        cmd.Parameters.AddWithValue("$v", candidateVersionId);
+        return cmd.ExecuteScalar() as string;
     }
 
     public sealed record ExecutionEvidence(string VersionId, long FileId, string OriginalPath, string Sha256);

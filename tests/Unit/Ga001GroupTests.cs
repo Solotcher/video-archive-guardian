@@ -1,0 +1,177 @@
+using Archive.Application;
+using Archive.Desktop.ViewModels;
+using Archive.Storage;
+
+namespace Unit;
+
+/// <summary>
+/// GA-001 재현 테스트 — PlanGate.KeeperVersions(planId)가 전체 KEEP을 반환해
+/// 서로 다른 내용의 중복 그룹 2개가 하나의 계획에 포함되면 정상 실행이 실패하는 감사 결함.
+/// </summary>
+public class Ga001GroupTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "vag-ga001", Guid.NewGuid().ToString("N"));
+    private readonly string _quarantine = Path.Combine(Path.GetTempPath(), "vag-ga001", Guid.NewGuid().ToString("N"), "quarantine");
+    private readonly Database _db;
+
+    public Ga001GroupTests()
+    {
+        Directory.CreateDirectory(_root);
+        Directory.CreateDirectory(_quarantine);
+        _db = Database.Open(Path.Combine(Path.GetTempPath(), "vag-ga001", Guid.NewGuid().ToString("N") + ".db"));
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        try { Directory.Delete(Path.Combine(Path.GetTempPath(), "vag-ga001"), recursive: true); } catch { }
+    }
+
+    private string VersionIdToPath(string versionId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT p.original_path FROM paths p
+            JOIN files f ON f.file_id = p.file_id
+            WHERE p.file_id = (SELECT file_id FROM file_versions WHERE version_id = $id) AND p.online = 1
+            ORDER BY p.original_path LIMIT 1;
+            """;
+        cmd.Parameters.AddWithValue("$id", versionId);
+        return (string)(cmd.ExecuteScalar() ?? throw new InvalidOperationException("온라인 경로 없음"));
+    }
+
+    private void WriteAll(params (string Name, byte[] Data)[] files)
+    {
+        foreach (var (name, data) in files)
+        {
+            File.WriteAllBytes(Path.Combine(_root, name), data);
+        }
+    }
+
+    [Fact]
+    public void GA001_서로_다른_해시_그룹_2개가_있어도_그룹별_격이가_가능하다()
+    {
+        // 그룹1(내용 X): a1=keeper, a2=후보 / 그룹2(내용 Y): b1=keeper, b2=후보 — 하나의 계획
+        WriteAll(
+            ("a1.mkv", new byte[] { 1, 1 }),
+            ("a2.mkv", new byte[] { 1, 1 }),
+            ("b1.mkv", new byte[] { 2, 2 }),
+            ("b2.mkv", new byte[] { 2, 2 }));
+        var scanner = new Scanner(_db);
+        var rootId = scanner.RegisterRoot(_root);
+        scanner.Scan(rootId);
+        new ExactCandidateFinder(_db).FindCandidates();
+        var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
+        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest));
+
+        var executor = new SafeExecutor(_db);
+        var candidateA2 = plan.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate
+            && i.OriginalPath.Contains("a2"));
+        var outcome1 = executor.ExecuteQuarantine(plan.PlanId, candidateA2.VersionId, _quarantine);
+        Assert.True(outcome1.Success, $"그룹1 격이 실패(감사 결함): {outcome1.Error}");
+
+        var candidateB2 = plan.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate
+            && i.OriginalPath.Contains("b2"));
+        var outcome2 = executor.ExecuteQuarantine(plan.PlanId, candidateB2.VersionId, _quarantine);
+        Assert.True(outcome2.Success, $"그룹2 격이 실패(감사 결함 — 다른 그룹 keeper와 대조): {outcome2.Error}");
+
+        Assert.Equal(2, Directory.GetFiles(_quarantine).Length);
+    }
+
+    [Fact]
+    public void GA001_후보에_keeper_의존_관계가_없으면_실행을_거부한다()
+    {
+        WriteAll(("x1.mkv", new byte[] { 1, 1 }), ("x2.mkv", new byte[] { 1, 1 }));
+        var scanner = new Scanner(_db);
+        var rootId = scanner.RegisterRoot(_root);
+        scanner.Scan(rootId);
+        new ExactCandidateFinder(_db).FindCandidates();
+        var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
+        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest));
+
+        // plan_dependencies를 임의 삭제 — keeper 의존 관계 상실(조작 시나리오)
+        using (var cmd = _db.Connection.CreateCommand())
+        {
+            cmd.CommandText = "DELETE FROM plan_dependencies;";
+            cmd.ExecuteNonQuery();
+        }
+
+
+        var candidate = plan.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate);
+        var e = Assert.Throws<InvalidOperationException>(() =>
+            new SafeExecutor(_db).ExecuteQuarantine(plan.PlanId, candidate.VersionId, _quarantine));
+        Assert.Contains("keeper", e.Message);
+    }
+
+    [Fact]
+    public void GA001_오프라인_keeper는_조회_제외로_검증을_통과하지_못한다()
+    {
+        WriteAll(("k.mkv", new byte[] { 1, 1 }), ("d.mkv", new byte[] { 1, 1 }));
+        var scanner = new Scanner(_db);
+        var rootId = scanner.RegisterRoot(_root);
+        scanner.Scan(rootId);
+        new ExactCandidateFinder(_db).FindCandidates();
+        var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
+        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest));
+
+        // AUD-002/GA-001 — 실제 keeper(plan 판정 기준) 경로를 오프라인 표기 + 파일 삭제
+        var keeperVersion = plan.Items.Single(i => i.Action == PlanItemAction.Keep).VersionId;
+        var keeperPath = VersionIdToPath(keeperVersion); // 오프라인 표기 전에 경로 확보
+        using (var cmd = _db.Connection.CreateCommand())
+        {
+            cmd.CommandText = """
+                UPDATE paths SET online = 0
+                WHERE file_id = (SELECT file_id FROM file_versions WHERE version_id = $v);
+                """;
+            cmd.Parameters.AddWithValue("$v", keeperVersion);
+            cmd.ExecuteNonQuery();
+        }
+        File.Delete(keeperPath);
+
+        var candidate = plan.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate);
+        var outcome = new SafeExecutor(_db).ExecuteQuarantine(plan.PlanId, candidate.VersionId, _quarantine);
+        Assert.False(outcome.Success); // 오프라인 keeper 소실 — 실패해야 한다
+    }
+
+    [Fact]
+    public void GA001_계획에_MinCopies가_기록된다()
+    {
+        WriteAll(("m1.mkv", new byte[] { 1, 1 }), ("m2.mkv", new byte[] { 1, 1 }), ("m3.mkv", new byte[] { 1, 1 })); // 3개 — 격이 후보 존재 시나리오
+        var scanner = new Scanner(_db);
+        var rootId = scanner.RegisterRoot(_root);
+        scanner.Scan(rootId);
+        new ExactCandidateFinder(_db).FindCandidates();
+        var plan = new RetentionPlanner(_db, new RetentionPolicy(MinCopies: 2)).CreateExactDryRunPlan();
+
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT reserve_state FROM plan_dependencies LIMIT 1;";
+        var reserve = cmd.ExecuteScalar() as string;
+        Assert.True(reserve is not null && reserve.Contains("MINCOPIES=2"), $"reserve_state={reserve} — MinCopies 미기록(감사 결함)");
+
+    }
+
+    [Fact]
+    public void GA001_동일_후보를_포함한_두_승인_계획의_중복_실행은_거부된다()
+    {
+        WriteAll(("d1.mkv", new byte[] { 1, 1 }), ("d2.mkv", new byte[] { 1, 1 }));
+        var scanner = new Scanner(_db);
+        var rootId = scanner.RegisterRoot(_root);
+        scanner.Scan(rootId);
+        new ExactCandidateFinder(_db).FindCandidates();
+        var plan1 = new RetentionPlanner(_db).CreateExactDryRunPlan();
+        var plan2 = new RetentionPlanner(_db).CreateExactDryRunPlan(); // 동일 후보를 포함한 두 번째 계획
+        var vm = new QuarantineViewModel(_db);
+        Assert.True(vm.Approve(plan1.PlanId, plan1.SnapshotDigest));
+        Assert.True(vm.Approve(plan2.PlanId, plan2.SnapshotDigest));
+
+        var candidate1 = plan1.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate);
+        var executor = new SafeExecutor(_db);
+        Assert.True(executor.ExecuteQuarantine(plan1.PlanId, candidate1.VersionId, _quarantine).Success);
+
+        // plan2의 동일 후보 격이 시도 — keeper(다른 파일)가 이미 격이됨/중복 실행
+        var candidate2 = plan2.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate
+            && i.OriginalPath.Contains("d2"));
+        Assert.ThrowsAny<Exception>(() =>
+            executor.ExecuteQuarantine(plan2.PlanId, candidate2.VersionId, _quarantine));
+    }
+}

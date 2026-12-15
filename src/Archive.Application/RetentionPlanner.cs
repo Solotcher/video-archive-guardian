@@ -36,6 +36,7 @@ public sealed record PlanDraft(
 /// M13 RetentionPlanner — EXACT_BYTES 직접 증거만으로 격리 후보 계획을 만드는 드라이런 전용 planner.
 /// 파일 작업은 전혀 수행하지 않으며(INV-04), protected/backup 루트는 격리 대상에서 제외한다(INV-07).
 /// keeper는 그룹당 1개로 고정되어 격리 후보끼리 서로의 대체가 되지 않도록 한다(PRD §10.3.5).
+/// GA-001: 그룹별 keeper 의존 관계를 plan_dependencies에 기록해 실행 시 해당 후보의 keeper만 검증한다.
 /// </summary>
 public sealed class RetentionPlanner
 {
@@ -51,11 +52,11 @@ public sealed class RetentionPlanner
     /// <summary>드라이런 계획을 생성하고 DB에 기록한다. 실행은 없다.</summary>
     public PlanDraft CreateExactDryRunPlan(CancellationToken ct = default)
     {
-        var items = BuildItems(ct);
+        var (items, dependencies) = BuildItems(ct);
         var digest = RecomputeDigest(items.Select(i => (i.VersionId, i.Action.ToString(), i.ReasonCode)));
         var planId = "plan-" + Guid.NewGuid().ToString("N")[..12];
 
-        Persist(planId, digest, items);
+        Persist(planId, digest, items, dependencies);
         return new PlanDraft(planId, _policy.PolicyHash, digest, "DRY_RUN", items);
     }
 
@@ -92,9 +93,10 @@ public sealed class RetentionPlanner
 
     // ---- 계획 생성 ----
 
-    private List<PlanItem> BuildItems(CancellationToken ct)
+    private (List<PlanItem> Items, List<(string Candidate, string Keeper)> Dependencies) BuildItems(CancellationToken ct)
     {
         var items = new List<PlanItem>();
+        var dependencies = new List<(string Candidate, string Keeper)>();
         foreach (var group in ExactGroups())
         {
             ct.ThrowIfCancellationRequested();
@@ -125,8 +127,8 @@ public sealed class RetentionPlanner
                 ?? protectedMembers.FirstOrDefault()
                 ?? ordinary.FirstOrDefault();
 
-            // 게이트(AUD-002): **격리 계획 전체 적용 후 남는 독립 복제 수 ≥ MinCopies**.
-            // 격리 가능 수 = members.Count − MinCopies (keeper + 남는 복제 MinCopies−1이 보존됨 — INV-07).
+            // 게이트(AUD-002): **격이 계획 전체 적용 후 남는 독립 복제 수 ≥ MinCopies**.
+            // 격이 가능 수 = members.Count − MinCopies (keeper + 남는 복제 MinCopies−1이 보존됨 — INV-07).
             var quarantineLimit = members.Count - _policy.MinCopies;
             if (keeper is null || quarantineLimit <= 0)
             {
@@ -143,24 +145,84 @@ public sealed class RetentionPlanner
                 }
                 else if (m.ProtectedRoot || m.BackupRole)
                 {
-                    items.Add(Item(m, PlanItemAction.Keep, "PROTECTED")); // 보호 파일은 격리 불가
+                    items.Add(Item(m, PlanItemAction.Keep, "PROTECTED")); // 보호 파일은 격이 불가
                 }
                 else if (quarantined < quarantineLimit)
                 {
                     quarantined++;
+                    dependencies.Add((m.VersionId, keeper.VersionId)); // GA-001 — 그룹별 직접 keeper 의존
                     items.Add(Item(m, PlanItemAction.QuarantineCandidate, "EXACT_MATCH")); // E5 직접 증거만
                 }
                 else
                 {
-                    items.Add(Item(m, PlanItemAction.Keep, "BACKUP_POLICY")); // 최소 복제 보존 — 격리 초과분
+                    items.Add(Item(m, PlanItemAction.Keep, "BACKUP_POLICY")); // 최소 복제 보존 — 격이 초과분
                 }
             }
         }
-        return items.OrderBy(i => i.OriginalPath, StringComparer.Ordinal).ToList();
+        return (items.OrderBy(i => i.OriginalPath, StringComparer.Ordinal).ToList(), dependencies);
     }
 
     private static PlanItem Item(PlanMember m, PlanItemAction action, string reason) =>
         new(m.VersionId, m.FileId, action, reason, m.OriginalPath, m.ProtectedRoot, m.BackupRole);
+
+    /// <summary>
+    /// GA-001 — 계획 저장 시 격이 후보별 keeper 의존 관계(dependencies)를 plan_dependencies에 기록한다.
+    /// reserve_state에 MinCopies·보존 예약 정보를 함께 기록해 실행 직전 재확인에 사용한다.
+    /// </summary>
+    private void Persist(string planId, string digest, List<PlanItem> items,
+        List<(string Candidate, string Keeper)> dependencies)
+    {
+        using var tx = _db.Connection.BeginTransaction();
+        var itemIds = new Dictionary<string, long>();
+        using (var cmd = _db.Connection.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO plans(plan_id, policy_hash, snapshot_digest, status, created_at_utc)
+                VALUES ($id, $ph, $dg, 'DRY_RUN', $t);
+                """;
+            cmd.Parameters.AddWithValue("$id", planId);
+            cmd.Parameters.AddWithValue("$ph", _policy.PolicyHash);
+            cmd.Parameters.AddWithValue("$dg", digest);
+            cmd.Parameters.AddWithValue("$t", DateTimeOffset.UtcNow.ToString("o"));
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var item in items)
+        {
+            using var cmd = _db.Connection.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO plan_items(plan_id, candidate_version, action, reason_code, state)
+                VALUES ($p, $v, $a, $rc, 'PROPOSED');
+                """;
+            cmd.Parameters.AddWithValue("$p", planId);
+            cmd.Parameters.AddWithValue("$v", item.VersionId);
+            cmd.Parameters.AddWithValue("$a", item.Action.ToString().ToUpperInvariant());
+            cmd.Parameters.AddWithValue("$rc", item.ReasonCode);
+            cmd.ExecuteNonQuery();
+
+            using var last = _db.Connection.CreateCommand();
+            last.Transaction = tx;
+            last.CommandText = "SELECT last_insert_rowid();";
+            itemIds[item.VersionId] = (long)(last.ExecuteScalar() ?? 0L);
+        }
+
+        foreach (var (candidate, keeper) in dependencies)
+        {
+            using var dep = _db.Connection.CreateCommand();
+            dep.Transaction = tx;
+            dep.CommandText = """
+                INSERT INTO plan_dependencies(item_id, keeper_version, reserve_state)
+                VALUES ($item, $kv, $rs);
+                """;
+            dep.Parameters.AddWithValue("$item", itemIds[candidate]);
+            dep.Parameters.AddWithValue("$kv", keeper);
+            dep.Parameters.AddWithValue("$rs", $"MINCOPIES={_policy.MinCopies};KEEPRESERVE={Math.Max(0, _policy.MinCopies - 1)}");
+            dep.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
 
     /// <summary>EXACT_BYTES edge로 연결된 동치 그룹 (직접 검증 에지만 사용 — INV-03).</summary>
     private List<List<string>> ExactGroups()
@@ -226,7 +288,7 @@ public sealed class RetentionPlanner
         using var r = cmd.ExecuteReader();
         if (!r.Read())
         {
-            return null; // 경로 소실 — HOLD, 임의 판정 금지
+            return null;
         }
         var fileId = (long)r[0];
         var currentVersion = r[1] as string;
@@ -236,40 +298,6 @@ public sealed class RetentionPlanner
         return new PlanMember(
             versionId, fileId, protectedRoot, backupPolicy == "backup", originalPath,
             IsCurrent: currentVersion == versionId);
-    }
-
-    private void Persist(string planId, string digest, List<PlanItem> items)
-    {
-        using var tx = _db.Connection.BeginTransaction();
-        using (var cmd = _db.Connection.CreateCommand())
-        {
-            cmd.Transaction = tx;
-            cmd.CommandText = """
-                INSERT INTO plans(plan_id, policy_hash, snapshot_digest, status, created_at_utc)
-                VALUES ($id, $ph, $dg, 'DRY_RUN', $t);
-                """;
-            cmd.Parameters.AddWithValue("$id", planId);
-            cmd.Parameters.AddWithValue("$ph", _policy.PolicyHash);
-            cmd.Parameters.AddWithValue("$dg", digest);
-            cmd.Parameters.AddWithValue("$t", DateTimeOffset.UtcNow.ToString("o"));
-            cmd.ExecuteNonQuery();
-        }
-
-        foreach (var item in items)
-        {
-            using var cmd = _db.Connection.CreateCommand();
-            cmd.Transaction = tx;
-            cmd.CommandText = """
-                INSERT INTO plan_items(plan_id, candidate_version, action, reason_code, state)
-                VALUES ($p, $v, $a, $rc, 'PROPOSED');
-                """;
-            cmd.Parameters.AddWithValue("$p", planId);
-            cmd.Parameters.AddWithValue("$v", item.VersionId);
-            cmd.Parameters.AddWithValue("$a", item.Action.ToString().ToUpperInvariant());
-            cmd.Parameters.AddWithValue("$rc", item.ReasonCode);
-            cmd.ExecuteNonQuery();
-        }
-        tx.Commit();
     }
 
     private sealed record PlanMember(
