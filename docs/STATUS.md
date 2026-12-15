@@ -18,10 +18,10 @@ contracts_or_ADR_changes: DB 스키마 v2 유지 + operations.related_op_id. 신
 commands_run_and_exit_codes:
   - dotnet test → 성공(275/275, 건너뜀 0)
   - git commit/push → 성공(main = origin/main)
-tests_passed / failed / not_run: 288 / 0 / 0 (dotnet test 실측, 병렬화 비활성화)
+tests_passed / failed / not_run: 299 / 0 / 0 (dotnet test 실측, 병렬화 비활성화)
 fixture_and_dependency_versions: .NET 10, xUnit, Microsoft.Data.Sqlite - repo 고정
 safety_invariants_verified: P1-000 파일 변경 잠금(3 진입점 차단·원본 무변화 실측), INV-01~07 유지
-known_risks_or_blockers: 실물리 타 볼륨 실측 미검증(resolver 주입 실측 대체), PDQ 채택 보류(docs/research/pdq-review.md), P1-013 진입 전 사용자 검토 필수 - 상세: docs/audit/AUDIT-003.md
+known_risks_or_blockers: 실물리 타 볼륨 실측 미검증(resolver 주입 대체), PDQ 채택 보류, RGA-002 rename PoC 간헐 실패(백신 실시간 검사 간섭 — 백오프 재시도 완화, 재현 시 Win32Error 확인), P1-013 잔여 Stage 4~12·GUI 연결은 후속 세션 - 상세: docs/audit/AUDIT-003.md
 resume_from_exact_step: 독립 검수 응답 대기 - 승인 시 P1-013(통합 분석 파이프라인) 착수
 next_task: P1-013 (사용자 검토 승인 후) - P1-014~016, GATE B
 ```

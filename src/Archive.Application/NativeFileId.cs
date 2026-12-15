@@ -181,7 +181,12 @@ internal static class NativeFileId
             {
                 Marshal.WriteInt16(buffer, fixedSize + i * 2, nameChars[i]);
             }
-            return SetFileInformationByHandle(handle, FileRenameInfoClass, buffer, (uint)bufferSize);
+            if (!SetFileInformationByHandle(handle, FileRenameInfoClass, buffer, (uint)bufferSize))
+            {
+                // PoC 진단 — 실패 원인(Win32 오류 코드)을 노출한다.
+                throw new IOException($"핸들 기반 rename 실패(SetFileInformationByHandle): Win32Error={Marshal.GetLastWin32Error()}");
+            }
+            return true;
         }
         finally
         {

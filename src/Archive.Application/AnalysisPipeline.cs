@@ -1,0 +1,106 @@
+using Archive.Storage;
+
+namespace Archive.Application;
+
+/// <summary>P1-013 — 읽기 전용 보존 권장 항목.</summary>
+public sealed record RetentionRecommendation(string Path, string Decision, string Reason);
+
+/// <summary>
+/// P1-013 — 통합 분석 파이프라인 1차 증분(읽기 전용).
+/// Stage 1(인벤토리 수집) → Stage 3(정확 중복 탐지) → Stage 13(보존 권장) → Stage 14(DB 저장·보고서).
+/// **파일 변경 없음**: 격리·이동·복구 실행은 FileMutationGate로 잠긴 별도 경로이며, 본 파이프라인은
+/// Scanner·ExactCandidateFinder·RetentionPlanner(dry-run)만 사용한다 — 원본은 읽기 전용으로 유지된다.
+/// Stage 4~12(작업 예약·지문·교차 검증·정렬·정밀 분석)는 후속 증분으로 연결한다.
+/// </summary>
+public sealed class AnalysisPipeline
+{
+    private readonly Database _db;
+
+    public AnalysisPipeline(Database db) => _db = db;
+
+    public AnalysisReport Analyze(IReadOnlyList<string> roots, CancellationToken cancellation = default)
+    {
+        var scanner = new Scanner(_db);
+        int files = 0;
+        foreach (var root in roots)
+        {
+            ct(cancellation);
+            var rootId = scanner.RegisterRoot(root);
+            var result = scanner.Scan(rootId, cancellation);
+            files += result.ScannedFiles;
+        }
+
+        // Stage 3 — 정확 중복 탐지(읽기 전용 해시·그룹)
+        ct(cancellation);
+        new ExactCandidateFinder(_db).FindCandidates(cancellation);
+        var groups = new List<ExactGroupReport>();
+        using (var cmd = _db.Connection.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT e.version_a, e.version_b, pa.original_path, pb.original_path
+                FROM candidate_edges e
+                JOIN file_versions va ON va.version_id = e.version_a
+                JOIN file_versions vb ON vb.version_id = e.version_b
+                JOIN paths pa ON pa.file_id = va.file_id AND pa.online = 1
+                JOIN paths pb ON pb.file_id = vb.file_id AND pb.online = 1
+                WHERE e.state = 'EXACT_BYTES'
+                ORDER BY pa.original_path;
+                """;
+            using var r = cmd.ExecuteReader();
+            var byPair = new Dictionary<(string A, string B), List<string>>();
+            while (r.Read())
+            {
+                var a = r.GetString(2);
+                var b = r.GetString(3);
+                var key = string.CompareOrdinal(a, b) <= 0 ? (A: a, B: b) : (A: b, B: a);
+                if (!byPair.TryGetValue(key, out var members))
+                {
+                    byPair[key] = members = [a, b];
+                }
+            }
+            foreach (var kv in byPair)
+            {
+                groups.Add(new ExactGroupReport($"{kv.Key.A} <-> {kv.Key.B}", kv.Value.Distinct().ToList()));
+            }
+        }
+
+        // Stage 13 — 보존 권장(읽기 전용 dry-run 판정): keeper=유지, 후보=격리 권장(실행 아님)
+        ct(cancellation);
+        var plan = new RetentionPlanner(_db).CreateExactDryRunPlan(cancellation);
+        var retentions = plan.Items
+            .Select(i => new RetentionRecommendation(
+                PathOf(i.VersionId) ?? "(경로 없음)",
+                i.Action == PlanItemAction.Keep ? "KEEP" : "QUARANTINE_CANDIDATE",
+                i.ReasonCode))
+            .OrderBy(x => x.Path, StringComparer.Ordinal)
+            .ToList();
+
+        return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: 0);
+    }
+
+    private static void ct(CancellationToken token) => token.ThrowIfCancellationRequested();
+
+    private string? PathOf(string versionId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT p.original_path FROM paths p
+            JOIN files f ON f.file_id = p.file_id
+            WHERE p.file_id = (SELECT file_id FROM file_versions WHERE version_id = $id) AND p.online = 1
+            ORDER BY p.original_path LIMIT 1;
+            """;
+        cmd.Parameters.AddWithValue("$id", versionId);
+        return cmd.ExecuteScalar() as string;
+    }
+}
+
+/// <summary>P1-013 — 정확 중복 그룹(파일 경로 목록).</summary>
+public sealed record ExactGroupReport(string Key, IReadOnlyList<string> Members);
+
+/// <summary>P1-013 — 읽기 전용 분석 보고서. 파일 변경 명령은 포함하지 않는다.</summary>
+public sealed record AnalysisReport(
+    int Files,
+    IReadOnlyList<ExactGroupReport> ExactGroups,
+    IReadOnlyList<RetentionRecommendation> Retentions,
+    int Unresolved,
+    int Failed);

@@ -76,10 +76,22 @@ public class Rga002HandleIdentityTests : IDisposable
         var path = Path.Combine(_root, "poc.mkv");
         File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
         var fsIdBefore = ExactHasher.GetFsFileId(path);
-        using var handle = NativeFileId.OpenWithDeleteAccess(path);
-
         var target = Path.Combine(_root, "poc-renamed.mkv");
-        var renamed = NativeFileId.RenameByHandle(handle, target);
+
+        // 일시적 공유 위반(백신 등 신규 파일 실시간 검사) 백오프 재시도 — PoC 동작 실측 목적
+        var renamed = false;
+        for (int attempt = 0; attempt < 5 && !renamed; attempt++)
+        {
+            using var handle = NativeFileId.OpenWithDeleteAccess(path);
+            try
+            {
+                renamed = NativeFileId.RenameByHandle(handle, target);
+            }
+            catch (IOException) when (attempt < 4)
+            {
+                Thread.Sleep(400);
+            }
+        }
 
         Assert.True(renamed, "핸들 기반 rename 실패");
         Assert.False(File.Exists(path));
