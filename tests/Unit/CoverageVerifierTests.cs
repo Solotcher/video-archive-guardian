@@ -22,6 +22,7 @@ public class CoverageVerifierTests
             [Segment(0, 10 * Us)],
             HitsFor(0, 2 * Us, 4 * Us, 6 * Us, 8 * Us),
             totalLengthUs: 20 * Us,
+            durationBUs: 20 * Us,
             maxGapUs: 2 * Us);
 
         var candidate = Assert.Single(verification.CandidateIntervals);
@@ -41,6 +42,7 @@ public class CoverageVerifierTests
             [Segment(0, 14 * Us)],
             HitsFor(0, 2 * Us, 14 * Us),
             totalLengthUs: 20 * Us,
+            durationBUs: 20 * Us,
             maxGapUs: 2 * Us);
 
         Assert.Contains(verification.CandidateIntervals, v => v.StartUs == 0 && v.EndUs == 2 * Us);
@@ -53,7 +55,7 @@ public class CoverageVerifierTests
     public void 세그먼트가_없으면_전체가_unknown이고_ratio는_0이다()
     {
         var verifier = new CoverageVerifier();
-        var verification = verifier.Verify([], [], totalLengthUs: 10 * Us, maxGapUs: 2 * Us);
+        var verification = verifier.Verify([], [], totalLengthUs: 10 * Us, durationBUs: 10 * Us, maxGapUs: 2 * Us);
 
         Assert.Empty(verification.CandidateIntervals);
         var unknown = Assert.Single(verification.UnknownIntervals);
@@ -65,7 +67,7 @@ public class CoverageVerifierTests
     public void total이_0이면_ratio는_0이_아니라_측정_불가_null이다_INV01()
     {
         var verifier = new CoverageVerifier();
-        var verification = verifier.Verify([], [], totalLengthUs: 0);
+        var verification = verifier.Verify([], [], totalLengthUs: 0, durationBUs: 0);
         Assert.Null(verification.CoverageRatio);
     }
 
@@ -77,6 +79,7 @@ public class CoverageVerifierTests
             [Segment(4 * Us, 9 * Us)],
             HitsFor(4 * Us, 6 * Us, 8 * Us),
             totalLengthUs: 15 * Us,
+            durationBUs: 15 * Us,
             maxGapUs: 2 * Us);
 
         var candidateTotal = verification.CandidateIntervals.Sum(v => v.LengthUs);
@@ -98,6 +101,7 @@ public class CoverageVerifierTests
             [Segment(0, 10 * Us)],
             HitsFor(0, 2 * Us),
             totalLengthUs: 10 * Us,
+            durationBUs: 10 * Us,
             maxGapUs: 2 * Us);
 
         var candidate = Assert.Single(verification.CandidateIntervals);

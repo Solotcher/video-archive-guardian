@@ -109,7 +109,18 @@ public sealed class MultiFilePlanner
         {
             return (PlanDecision.Hold, "UNKNOWN_GAP");
         }
-        // 고유 구간 — 격리 불가 (INV-01, PRD §8.4)
+        // GA-006 — 검증된 고유 구간이 하나라도 있으면 격리 후보 판정 금지(INV-01)
+        if (r.Coverage.UniqueObservedIntervals.Count > 0)
+        {
+            return (PlanDecision.Conflict, "UNIQUE_OBSERVED");
+        }
+        // GA-006 — 실제 보존 여부는 VerifiedIntervals 합집합 기준으로 판단한다.
+        // 후보 일치 구간을 정밀 검증 구간으로 해석하지 않는다 — 정밀 검증 미수행 시 안전한 상태는 Hold.
+        if (r.Coverage.VerifiedCoverageRatio is null || r.Coverage.VerifiedCoverageRatio < 1.0)
+        {
+            return (PlanDecision.Hold, "VERIFICATION_PENDING");
+        }
+        // 고유 구간 — 격리 불가 (INV-01, PRD §8.4) — 정밀 검증 완료 이후에도 후보 구간이 전체를 덮지 못하면 Conflict
         if (r.Coverage.CoverageRatio is null || r.Coverage.CoverageRatio < 1.0)
         {
             return (PlanDecision.Conflict, "UNIQUE_VIDEO");

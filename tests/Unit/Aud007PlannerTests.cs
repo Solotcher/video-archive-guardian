@@ -19,7 +19,7 @@ public class Aud007PlannerTests
                 VerifiedIntervals: [new Interval(0, 4 * 3600 * Us)],
                 UniqueObservedIntervals: [],
                 UnknownIntervals: [],
-                4 * 3600 * Us, 1.0),
+                4 * 3600 * Us, 1.0, VerifiedCoverageRatio: 1.0),
             tracks, quality ?? new QualityComparison(QualityVerdict.SuperiorB, 0, 2, 0));
 
     [Fact]

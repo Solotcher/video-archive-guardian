@@ -195,6 +195,8 @@ SafeExecutor 및 CrossVolumeCopier는 반환된 모든 keeper를 현재 후보�
 **GA-004 상태: 완료 (2026-12-16)** — NativeFileId.GetRealPath(GetFinalPathNameByHandleW)로 junction·symlink·mount 해석, DestinationGate 실경로 기반 판정(미생성 목적지는 가장 깊은 존재 조상 실경로 + 잔여 세그먼트, 존재하는 reparse 해석 실패는 보수적 거부), 여유 공간 실제 볼륨 기준, SafeExecutor rename 직전·CrossVolumeCopier 복사 직전 목적지 재검증(게이트 이후 경로 교체 경쟁 방어), Scanner *.partial 및 plans.destination_root 하위 분석 제외(전체 드라이브 스캔 시나리오). TDD RED 4/5 재현→GREEN, 테스트 221/221. 다른 볼륨 junction 여유 공간 실측은 단일 볼륨 테스트 환경 한계로 코드 경로 커버만 명시.
 **GA-005 상태: 완료 (2026-12-16)** — Scanner UpsertVersion: Unchanged·Switched 모두 (size,mtime)만으로 확정 금지 — 현재 버전 해시 캐시 존재 시 현재 파일 sha256 재계산 대조(불일치 시 새 버전, 캐시 무오염), Switched는 과거 버전 sha 캐시 일치라는 강한 증거 필요(없으면 보수적 새 버전). ExactHasher: ComputeFull·ComputePartial 모두 쓰기 차단 잠금(OpenLockedRead)으로만 읽음(공유 쓰기 중 해시 계산 거부 — fail closed), ComputePartial에도 전후 (size,mtime) 대조. ExactCandidateFinder: TrySaveFullHash 조건부 트랜잭션(current_version일 때만 저장 — 계산 직후 전환 시 결과 폐기), 분석 직전 IsStillCurrent 검증. TDD RED 3/5 행동 재현→GREEN, 테스트 226/226. 잔여: 경로 교체·신원 변경 동시 재현은 fault-injection 확장 과제(실행 단계 GA-002/003 이중 방어로 커버), 해시 캐시 보유 파일의 스캔 시 sha 재계산 비용 트레이드오프.
 
+**GA-006 상태: 완료 (2026-12-16)** — CoverageVerification에 VerifiedCoverageRatio 분리(후보≠정밀검증), MultiFilePlanner: UniqueObserved 존재 시 격리 후보 판정 금지(UNIQUE_OBSERVED), VerifiedCoverageRatio<1.0 → Hold(VERIFICATION_PENDING — 실제 보존 여부는 VerifiedIntervals 합집합 기준), Verify에 durationBUs 필수화로 A/B 길이·세그먼트 오프셋 대응 검증(fail closed), B 시간축 음수·범위 초과 거부, 세그먼트별 구간 생성으로 이종 세그먼트 maxGap 연결 금지. TDD RED(API 부재)→GREEN, 테스트 233/233. partial_coverage 기대를 Hold로 갱신(정책 변경), 클리핑 테스트는 세그먼트 실길이 내 수정.
+
 ## 5. GA-004 — 목적지 경로 및 볼륨 검증 보강
 
 우선순위: P0

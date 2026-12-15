@@ -9,6 +9,7 @@ namespace Archive.Application;
 /// - UniqueObserved: 불일치가 **검증된** 구간 — 본 단계에서 불일치 검증을 수행하지 않으므로 빈 목록.
 ///   미분석 구간을 고유 구간 없음으로 판정하지 않는다(INV-01 보수 정책).
 /// - Unknown: 나머지 전부 — 미분석(INV-01: Unknown은 누수 없이 유지)
+/// GA-006 — CoverageRatio는 **후보** 기준, VerifiedCoverageRatio는 **정밀 검증** 기준으로 분리된다.
 /// </summary>
 public sealed record CoverageVerification(
     IReadOnlyList<Interval> CandidateIntervals,
@@ -16,7 +17,8 @@ public sealed record CoverageVerification(
     IReadOnlyList<Interval> UniqueObservedIntervals,
     IReadOnlyList<Interval> UnknownIntervals,
     long TotalLengthUs,
-    double? CoverageRatio);
+    double? CoverageRatio,
+    double? VerifiedCoverageRatio);
 
 /// <summary>
 /// M11 CoverageVerifier — 정렬 세그먼트에 속하는 inlier 히트만을 근거로 커버리지를 산출한다.
@@ -32,70 +34,93 @@ public sealed class CoverageVerifier
         IReadOnlyList<AlignedSegment> segments,
         IReadOnlyList<TemporalHit> hits,
         long totalLengthUs,
+        long durationBUs,
         long maxGapUs = 2_000_000,
         long offsetToleranceUs = 500_000)
     {
-        // 세그먼트에 속하는 inlier 히트만 수용(AUD-006 — segments 실사용)
-        var inliers = new List<TemporalHit>();
+        // GA-006 — 실제 영상 A/B 길이와 증거의 불일치, 세그먼트 A/B 대응 관계를 검증한다(fail closed).
+        foreach (var s in segments)
+        {
+            if (s.AStartUs < 0 || s.AEndUs > totalLengthUs
+                || s.BStartUs < 0 || s.BEndUs > durationBUs
+                || s.BStartUs - s.AStartUs != s.OffsetUs || s.BEndUs - s.AEndUs != s.OffsetUs)
+            {
+                throw new InvalidOperationException(
+                    "정렬 증거가 실제 영상 길이와 불일치합니다 — 세그먼트 A/B 범위·오프셋 대응 검증 실패(GA-006).");
+            }
+        }
+
+        // 세그먼트별 inlier 히트 수집 — A 범위·오프셋 적합만 수용(AUD-006)
+        var inliersBySegment = segments.Select(_ => new List<TemporalHit>()).ToList();
         foreach (var h in hits)
         {
             if (h.TimeAUs < 0 || h.TimeAUs >= totalLengthUs)
             {
                 continue; // 실제 길이 밖 — 클리핑 대상 제외
             }
-            var belongs = segments.Any(s =>
-                h.TimeAUs >= s.AStartUs && h.TimeAUs <= s.AEndUs
-                && Math.Abs(h.TimeBUs - h.TimeAUs - s.OffsetUs) <= offsetToleranceUs);
-            if (belongs)
+            // GA-006 — B 시간축 검증: 음수 및 범위 초과는 거부한다
+            if (h.TimeBUs < 0 || h.TimeBUs >= durationBUs)
             {
-                inliers.Add(h);
-            }
-        }
-
-        // 세그먼트 내 B 시각 단조성 검사 — 역행 히트 제외(반복·충돌 방어)
-        var monotonic = new List<TemporalHit>();
-        foreach (var group in inliers.OrderBy(h => h.TimeAUs))
-        {
-            if (monotonic.Count == 0 || group.TimeBUs >= monotonic[^1].TimeBUs)
-            {
-                monotonic.Add(group);
-            }
-        }
-
-        // 세그먼트 내 히트만으로 연결 구간 생성(기존 maxGap 정책 — 세그먼트 내 히트에 한정)
-        var ordered = monotonic.Select(h => h.TimeAUs).Distinct().OrderBy(t => t).ToList();
-        var candidate = new List<Interval>();
-        long? runStart = null;
-        long runLast = 0;
-
-        foreach (var t in ordered)
-        {
-            if (runStart is null)
-            {
-                runStart = t;
-                runLast = t;
                 continue;
             }
-            if (t - runLast <= maxGapUs)
+            for (int i = 0; i < segments.Count; i++)
             {
-                runLast = t;
-            }
-            else
-            {
-                if (runLast > runStart)
+                var s = segments[i];
+                if (h.TimeAUs >= s.AStartUs && h.TimeAUs <= s.AEndUs
+                    && Math.Abs(h.TimeBUs - h.TimeAUs - s.OffsetUs) <= offsetToleranceUs)
                 {
-                    candidate.Add(new Interval(runStart.Value, runLast));
+                    inliersBySegment[i].Add(h);
                 }
-                runStart = t;
-                runLast = t;
             }
-        }
-        if (runStart is not null && runLast > runStart)
-        {
-            candidate.Add(new Interval(runStart.Value, runLast));
         }
 
-        var candidateSet = IntervalSet.From(candidate);
+        // GA-006 — 서로 다른 세그먼트의 히트는 maxGap으로 하나의 연속 구간으로 연결하지 않는다.
+        // 세그먼트별로 구간을 만들고 겹치는 구간만 병합한다(IntervalSet).
+        var allIntervals = new List<Interval>();
+        foreach (var segHits in inliersBySegment)
+        {
+            // 세그먼트 내 B 시각 단조성 검사 — 역행 히트 제외(반복·충돌 방어)
+            var monotonic = new List<TemporalHit>();
+            foreach (var h in segHits.OrderBy(h => h.TimeAUs))
+            {
+                if (monotonic.Count == 0 || h.TimeBUs >= monotonic[^1].TimeBUs)
+                {
+                    monotonic.Add(h);
+                }
+            }
+
+            var ordered = monotonic.Select(h => h.TimeAUs).Distinct().OrderBy(t => t).ToList();
+            long? runStart = null;
+            long runLast = 0;
+            foreach (var t in ordered)
+            {
+                if (runStart is null)
+                {
+                    runStart = t;
+                    runLast = t;
+                    continue;
+                }
+                if (t - runLast <= maxGapUs)
+                {
+                    runLast = t;
+                }
+                else
+                {
+                    if (runLast > runStart)
+                    {
+                        allIntervals.Add(new Interval(runStart.Value, runLast));
+                    }
+                    runStart = t;
+                    runLast = t;
+                }
+            }
+            if (runStart is not null && runLast > runStart)
+            {
+                allIntervals.Add(new Interval(runStart.Value, runLast));
+            }
+        }
+
+        var candidateSet = IntervalSet.From(allIntervals);
         var fullSet = totalLengthUs > 0
             ? IntervalSet.From([new Interval(0, totalLengthUs)])
             : IntervalSet.Empty;
@@ -111,7 +136,8 @@ public sealed class CoverageVerifier
             UniqueObservedIntervals: [], // 불일치 검증 미수행 — 미분석을 고유로 판정 금지(INV-01)
             UnknownIntervals: unknownSet.Intervals,
             TotalLengthUs: totalLengthUs,
-            CoverageRatio: ratio);
+            CoverageRatio: ratio,
+            VerifiedCoverageRatio: totalLengthUs > 0 ? 0.0 : null); // GA-006 — 정밀 검증 미수행 = 0%
     }
 }
 

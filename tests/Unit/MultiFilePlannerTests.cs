@@ -12,21 +12,21 @@ public class MultiFilePlannerTests
             VerifiedIntervals: [new Interval(0, totalUs)], // AUD-006 — 정밀 검증 완료 가정(플래너 관점)
             UniqueObservedIntervals: [],
             UnknownIntervals: [],
-            totalUs, 1.0);
+            totalUs, 1.0, VerifiedCoverageRatio: 1.0);
 
     private static CoverageVerification PartialCoverage(long totalUs, double ratio) =>
         new(CandidateIntervals: [new Interval(0, (long)(totalUs * ratio))],
             VerifiedIntervals: [],
             UniqueObservedIntervals: [],
             UnknownIntervals: [],
-            totalUs, ratio);
+            totalUs, ratio, VerifiedCoverageRatio: 0.0);
 
     private static CoverageVerification CoverageWithUnknown(long totalUs, double ratio) =>
         new(CandidateIntervals: [new Interval(0, (long)(totalUs * ratio))],
             VerifiedIntervals: [],
             UniqueObservedIntervals: [],
             UnknownIntervals: [new Interval((long)(totalUs * ratio), totalUs)],
-            totalUs, ratio);
+            totalUs, ratio, VerifiedCoverageRatio: 0.0);
 
     private static TrackComparison SameTracks(bool unique = false) =>
         new(Video: TrackPresence.Same, Audio: unique ? TrackPresence.OnlyInB : TrackPresence.Same,
@@ -67,8 +67,9 @@ public class MultiFilePlannerTests
         var plan = new MultiFilePlanner().BuildPlan(relationships, ["A"]);
 
         var b = plan.Items.Single(i => i.VersionId == "B");
-        Assert.Equal(PlanDecision.Conflict, b.Decision);
-        Assert.Equal("UNIQUE_VIDEO", b.ReasonCode);
+        // GA-006 — 후보 일치 구간은 정밀 검증이 아니므로 안전한 상태는 Hold(검증 대기)다
+        Assert.Equal(PlanDecision.Hold, b.Decision);
+        Assert.Equal("VERIFICATION_PENDING", b.ReasonCode);
     }
 
     [Fact]
