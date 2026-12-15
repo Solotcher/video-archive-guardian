@@ -24,7 +24,7 @@ public sealed class AnalysisPipeline
     public AnalysisReport Analyze(IReadOnlyList<string> roots, AnalysisMode mode = AnalysisMode.Quick, CancellationToken cancellation = default)
     {
         var scanner = new Scanner(_db);
-        int files = 0;
+        int files = 0, failed = 0;
         foreach (var root in roots)
         {
             var rootId = scanner.RegisterRoot(root);
@@ -35,6 +35,34 @@ public sealed class AnalysisPipeline
         // Stage 3 — 정확 중복 탐지(읽기 전용 해시·그룹)
         ct(cancellation);
         new ExactCandidateFinder(_db).FindCandidates(cancellation);
+
+        // P1-013 — Stage 5(영상 지문 생성): Balanced/Deep에서 시도. 파일 단위 실패는 집계하고 지속한다.
+        if (mode != AnalysisMode.Quick)
+        {
+            var fingerprinter = new VisualFingerprinter(_db, new MediaWorker());
+            using var vcmd = _db.Connection.CreateCommand();
+            vcmd.CommandText = """
+                SELECT f.current_version, p.original_path FROM files f
+                JOIN paths p ON p.file_id = f.file_id AND p.online = 1;
+                """;
+            var targets = new List<(string VersionId, string Path)>();
+            using (var vr = vcmd.ExecuteReader())
+            {
+                while (vr.Read()) { targets.Add((vr.GetString(0), vr.GetString(1))); }
+            }
+            foreach (var (vid, vpath) in targets)
+            {
+                ct(cancellation);
+                try
+                {
+                    fingerprinter.Compute(vid, vpath, framesPerSecond: 1.0, cancellation);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or MediaToolException)
+                {
+                    failed++; // ffmpeg 부재·무효 영상 등 — 작업은 지속
+                }
+            }
+        }
         var groups = new List<ExactGroupReport>();
         using (var cmd = _db.Connection.CreateCommand())
         {
@@ -77,7 +105,7 @@ public sealed class AnalysisPipeline
             .OrderBy(x => x.Path, StringComparer.Ordinal)
             .ToList();
 
-        return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: 0);
+        return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: failed);
     }
 
     private static void ct(CancellationToken token) => token.ThrowIfCancellationRequested();
