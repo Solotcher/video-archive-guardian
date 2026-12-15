@@ -1,0 +1,23 @@
+ScaleBench — 2026-12-15_141148
+ffmpeg: 9.0.1-full_build-www.gyan.dev
+환경: Microsoft Windows NT 10.0.26300.0, 12 cores
+
+== CandidateIndex 10k 버전 × 10 프레임 (100k 해시, 8밴드×8비트) ==
+삽입 wall time: 0.60s (100k 프레임)
+관리 메모리(삽입 후, 강제 GC): 48 MB
+조회: 쿼리 100개 총 29.7ms → 평균 0.30ms/쿼리 (threshold 12)
+PostingCount(밴드 포함 총수): 800,000 → 키당 평균 ≈ 390 (상한 4096 이내 예상)
+brute-force 1.60ms/쿼리 vs 인덱스 0.19ms/쿼리 → 속도비 8.4×
+주의: 소규모(100k)에서는 brute-force도 빠르다 — 인덱스 가치는 메모리·확장성이며 수치는 환경 의존적이다.
+
+== SQLite file_versions 10k rows ==
+10k rows 삽입(단일 트랜잭션): 0.12s
+10k rows 전체 집계 조회: 0.5ms
+DB 파일 크기(10k rows): 2060 KB
+
+== SQLite 50k rows 확장 ==
++40k rows(누적 50k) 삽입: 0.59s
+DB 파일 크기(50k rows): 9548 KB
+
+== ResourceManager 동시 상한 ==
+동시 작업 10개 중 최대 동시 획득: 1 (상한 2 — 준수)

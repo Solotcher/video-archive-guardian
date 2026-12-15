@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/ScaleBench/ScaleBench.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Archive.Application/Archive.Application.csproj" />
     <Project Path="src/Archive.Desktop/Archive.Desktop.csproj" />
