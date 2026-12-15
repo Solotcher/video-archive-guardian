@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: T030 (PRD — journal/rename/restore same-volume)
-state: IN_PROGRESS (Phase 1 — T021 완료)
+active_task: T031 (PRD — cross-volume verified copy)
+state: IN_PROGRESS (Phase 1 — T030 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-012 — T021 Retention 커밋)
-last_completed_task: T021 — RetentionPlanner(EXACT_BYTES 동치 그룹, §10.3 게이트, keeper 선정, 최소 복제, protected/backup 보호, plan digest), DryRunReport JSON, 테스트 49개 전부 통과(실패 0)
-changed_files: src/Archive.Application/RetentionPlanner.cs, tests/Unit/RetentionPlannerTests.cs, docs/tasks/T021-Retention.md, docs/STATUS.md
+checkpoint_commit: (CP-013 — T030 SafeExecutor 커밋)
+last_completed_task: T030 — SafeExecutor(저널 상태 머신: PREPARED→…→COMMITTED, 저널 선행, overwrite 금지, keeper lock), Recovery(ReconcileAll 크래시 판정 4시나리오 + Restore 충돌 안전), 테스트 59개 전부 통과(실패 0)
+changed_files: src/Archive.Application/SafeExecutor.cs, src/Archive.Application/Recovery.cs, tests/Unit/SafeExecutorTests.cs, docs/tasks/T030-SafeExecutor.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: T030 착수 — SafeExecutor same-volume journal/rename/restore (crash injection every transition, PRD §14.3, overwrite 0·원본 손실 0)
-next_task: T030 → T031 (cross-volume verified copy, MVP는 원본 제거 없음)
+resume_from_exact_step: T031 착수 — cross-volume verified copy (MVP는 원본 제거 없음: PREPARED→COPYING→FLUSHED→DEST_HASH_VERIFIED→DEST_FINALIZED→COMMITTED, disk full·conflict·restart)
+next_task: T031 → T040 (MediaWorker & resource scheduler)
 ```
 
 ## Phase 0 진행 현황
