@@ -6,6 +6,7 @@ namespace Archive.Application;
 /// <summary>
 /// AUD-003 공용 검증 게이트 — SafeExecutor·CrossVolumeCopier가 동일하게 사용한다.
 /// DB가 실행의 유일한 진실 원천이며, 외부 전달 객체(PlanDraft·PlanItem)는 수용하지 않는다.
+/// AUD-004: 볼륨 일련번호 기반 same/교차 판정(드라이브 문자 금지), 격이 루트 스캔 제외, 여유 공간 검증.
 /// </summary>
 internal sealed class PlanGate
 {
@@ -156,4 +157,82 @@ internal sealed class PlanGate
     }
 
     public sealed record ExecutionEvidence(string VersionId, long FileId, string OriginalPath, string Sha256);
+}
+
+/// <summary>
+/// AUD-004 볼륨 게이트 — 드라이브 문자가 아닌 FILE_ID_INFO 볼륨 일련번호로 판정한다.
+/// resolver가 null을 반환하면 판별 실패로 fail closed 한다(junction·mount는 reparse를 따라가므로
+/// 최종 실제 위치의 볼륨이 반환된다 — 우회 불가).
+/// </summary>
+internal sealed class VolumeGate
+{
+    private readonly Func<string, ulong?> _resolver;
+
+    public VolumeGate(Func<string, ulong?>? resolver)
+        => _resolver = resolver ?? ExactHasher.GetVolumeSerial;
+
+    public ulong Resolve(string path)
+        => _resolver(path) ?? throw new InvalidOperationException($"볼륨 판별 실패 — fail closed: {path}");
+
+    /// <summary>same-volume 실행 전용: source와 dest 볼륨이 다르면 거부한다.</summary>
+    public void RequireSameVolume(string sourcePath, string destRoot)
+    {
+        if (Resolve(sourcePath) != Resolve(destRoot))
+        {
+            throw new InvalidOperationException(
+                "볼륨이 다릅니다 — same-volume rename을 수행할 수 없습니다. 교차 볼륨은 검증 복사 경로를 사용하십시오.");
+        }
+    }
+
+    /// <summary>교차 볼륨 복사 전용: source와 dest 볼륨이 같으면 거부한다(경로 분리 원칙).</summary>
+    public void RequireDifferentVolume(string sourcePath, string destRoot)
+    {
+        if (Resolve(sourcePath) == Resolve(destRoot))
+        {
+            throw new InvalidOperationException("동일 볼륨입니다 — 교차 볼륨 복사는 검증 복사 전용입니다. same-volume 격리를 사용하십시오.");
+        }
+    }
+}
+
+/// <summary>AUD-004 — 격이 루트 재유입 방지와 여유 공간 검증.</summary>
+internal sealed class DestinationGate
+{
+    private readonly Database _db;
+    private readonly Func<string, long>? _freeSpaceResolver;
+
+    public DestinationGate(Database db, Func<string, long>? freeSpaceResolver)
+    {
+        _db = db;
+        _freeSpaceResolver = freeSpaceResolver;
+    }
+
+    /// <summary>격이 루트가 등록된 스캔 루트(하위 포함) 내부면 거부한다 — 격리 파일 재유입 방지.</summary>
+    public void RequireDestOutsideScanRoots(string destRoot)
+    {
+        var normalized = Path.GetFullPath(destRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT path FROM roots;";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var root = r.GetString(0).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (normalized.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "격이 루트가 스캔 루트 내부입니다 — 격이 파일이 분석 대상에 재유입되므로 거부합니다.");
+            }
+        }
+    }
+
+    /// <summary>dest 여유 공간 ≥ required — 부족하면 거부(교차 볼륨 복사 전용).</summary>
+    public void RequireFreeSpace(string destRoot, long requiredBytes)
+    {
+        long available = _freeSpaceResolver is not null
+            ? _freeSpaceResolver(destRoot)
+            : new DriveInfo(Path.GetPathRoot(Path.GetFullPath(destRoot))!).AvailableFreeSpace;
+        if (available < requiredBytes)
+        {
+            throw new InvalidOperationException($"목적지 여유 공간 부족 — 필요 {requiredBytes}B, 가용 {available}B.");
+        }
+    }
 }

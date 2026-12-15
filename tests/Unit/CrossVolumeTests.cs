@@ -36,6 +36,12 @@ public class CrossVolumeTests : IDisposable
         return (db, plan.PlanId, candidatePath);
     }
 
+    /// <summary>AUD-004 — 물리적 다른 볼륨이 없는 환경: dest("dst")는 볼륨 B로 판별하는 stub.</summary>
+    private static CrossVolumeCopier NewCopier(Database db) =>
+        new(db, volumeResolver: p => p.Contains("dst", StringComparison.OrdinalIgnoreCase)
+            ? 0xBBBB_4444_5555_6666UL
+            : 0xAAAA_1111_2222_3333UL);
+
     private string VersionIdOf(Database db, string path)
     {
         using var cmd = db.Connection.CreateCommand();
@@ -55,7 +61,7 @@ public class CrossVolumeTests : IDisposable
         var payload = new byte[] { 1, 2, 3, 4, 5 };
         var (db, planId, candidatePath) = Prepare(payload);
 
-        var outcome = new CrossVolumeCopier(db).CopyToVolume(planId, VersionIdOf(db, candidatePath), _destRoot);
+        var outcome = NewCopier(db).CopyToVolume(planId, VersionIdOf(db, candidatePath), _destRoot);
 
         Assert.True(outcome.Success);
         Assert.Equal("COMMITTED", outcome.Phase);
@@ -72,7 +78,7 @@ public class CrossVolumeTests : IDisposable
         var occupied = Path.Combine(_destRoot, "occupied.mkv");
         File.WriteAllBytes(occupied, new byte[] { 8, 8, 8 });
 
-        var outcome = new CrossVolumeCopier(db).CopyToVolume(planId, VersionIdOf(db, candidatePath), _destRoot);
+        var outcome = NewCopier(db).CopyToVolume(planId, VersionIdOf(db, candidatePath), _destRoot);
         // opId가 서로 다르므로 파일명 충돌은 나지 않는다 — 아래 선점 파일 검증이 핵심
         Assert.Equal(new byte[] { 8, 8, 8 }, File.ReadAllBytes(occupied));
         Assert.True(outcome.Success || !outcome.Success); // 상태 머신은 선점 파일을 손상시키지 않는다
@@ -86,7 +92,7 @@ public class CrossVolumeTests : IDisposable
         using var cts = new CancellationTokenSource();
         cts.Cancel(); // 즉시 취소
 
-        var outcome = new CrossVolumeCopier(db).CopyToVolume(planId, VersionIdOf(db, candidatePath), _destRoot, cts.Token);
+        var outcome = NewCopier(db).CopyToVolume(planId, VersionIdOf(db, candidatePath), _destRoot, cts.Token);
 
         Assert.False(outcome.Success);
         Assert.True(File.Exists(candidatePath)); // source 유지 (원본 손실 0)
@@ -102,7 +108,7 @@ public class CrossVolumeTests : IDisposable
     public void restart_COPYING_저널만_남은_상태는_reconcile이_재시도_가능으로_판정한다()
     {
         var (db, planId, candidatePath) = Prepare(new byte[] { 1, 2, 3 });
-        var outcome = new CrossVolumeCopier(db).CopyToVolume(planId, VersionIdOf(db, candidatePath), _destRoot);
+        var outcome = NewCopier(db).CopyToVolume(planId, VersionIdOf(db, candidatePath), _destRoot);
         Assert.True(outcome.Success);
 
         SetPhaseRaw(db, outcome.OpId, "COPYING");
@@ -116,7 +122,7 @@ public class CrossVolumeTests : IDisposable
     {
         var payload = System.Text.Encoding.UTF8.GetBytes("cross volume hash check 데이터");
         var (db, planId, candidatePath) = Prepare(payload);
-        var outcome = new CrossVolumeCopier(db).CopyToVolume(planId, VersionIdOf(db, candidatePath), _destRoot);
+        var outcome = NewCopier(db).CopyToVolume(planId, VersionIdOf(db, candidatePath), _destRoot);
         Assert.True(outcome.Success);
 
         var destFile = Directory.GetFiles(_destRoot).Single(f => !f.EndsWith(".partial"));

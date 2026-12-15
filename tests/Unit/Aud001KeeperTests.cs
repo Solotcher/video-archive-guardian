@@ -177,7 +177,11 @@ public class Aud001KeeperTests : IDisposable
 
         var vm = new QuarantineViewModel(db);
         vm.Approve(planId, StoredDigest(db, planId));
-        var outcome = new CrossVolumeCopier(db).CopyToVolume(planId, VersionIdOf(db, candidatePath), _quarantine);
+        var copier = new CrossVolumeCopier(db, volumeResolver: p =>
+            p.Contains("quarantine", StringComparison.OrdinalIgnoreCase)
+                ? 0xBBBB_4444_5555_6666UL
+                : 0xAAAA_1111_2222_3333UL); // dest=볼륨B, src=볼륨A — 교차 볼륨 stub
+        var outcome = copier.CopyToVolume(planId, VersionIdOf(db, candidatePath), _quarantine);
 
         Assert.False(outcome.Success); // 잠금 상태 실해시 검증으로 검출
         Assert.True(File.Exists(candidatePath)); // source 유지

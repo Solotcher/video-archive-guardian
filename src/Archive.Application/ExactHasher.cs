@@ -19,6 +19,13 @@ public sealed record FullHashResult(string Hex, long FileSize);
 /// </summary>
 public static class ExactHasher
 {
+    /// <summary>
+    /// 감사 AUD-004 — 경로의 볼륨 일련번호(FILE_ID_INFO). reparse(junction)를 따라가므로
+    /// 최종 실제 위치의 볼륨이 반환된다 — junction을 통한 볼륨 우회가 불가능함을 의미.
+    /// 판별 실패(FAT 등)는 null.
+    /// </summary>
+    public static ulong? GetVolumeSerial(string path) => NativeFileId.GetId(path)?.VolumeSerial;
+
     public static PartialHashResult ComputePartial(string path, PartialHashSpec spec, CancellationToken ct = default)
     {
         using var stream = OpenReadShared(path);

@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: AUD-004 (next.md — 동일/교차 볼륨 분리)
-state: IN_PROGRESS (감사 보완 STEP 01 — AUD-003 완료)
+active_task: AUD-005 (next.md — 파일 버전 및 캐시 무결성)
+state: IN_PROGRESS (감사 보완 STEP 01 — AUD-004 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-025 — AUD-003 커밋)
-last_completed_task: AUD-003 — DB 단일 진실 원천 전환(SafeExecutor·CrossVolumeCopier가 planId+versionId만 수용), PlanGate 공용 게이트(승인 상태·격리 대상·exact 전용·digest 재계산 대조·중복 방지·protected 재검증), 승인 DB 기록 — TDD(RED 9/9→GREEN), 테스트 159개 전부 통과
-changed_files: src/Archive.Application/SafeExecutor.cs, src/Archive.Application/CrossVolumeCopier.cs, src/Archive.Application/PlanGate.cs, src/Archive.Application/RetentionPlanner.cs, src/Archive.Desktop/ViewModels/ViewModels.cs, tests/Unit/SafeExecutorTests.cs, tests/Unit/CrossVolumeTests.cs, tests/Unit/QuarantineViewModelTests.cs, tests/Unit/Aud001KeeperTests.cs, docs/audit/AUDIT-001.md, docs/checkpoints/CP-025-aud003.md, docs/STATUS.md
+checkpoint_commit: (CP-026 — AUD-004 커밋)
+last_completed_task: AUD-004 — VolumeGate(FILE_ID_INFO 볼륨 serial 기반 same/교차 판정, resolver 주입)·DestinationGate(격이 루트 재유입 거부, 여유 공간 검증), SafeExecutor same-volume 전용·CrossVolumeCopier 교차 전용 분리, junction 우회 불가 실측 — TDD(RED→GREEN), 테스트 167개 전부 통과
+changed_files: src/Archive.Application/PlanGate.cs(VolumeGate·DestinationGate), src/Archive.Application/SafeExecutor.cs, src/Archive.Application/CrossVolumeCopier.cs, src/Archive.Application/ExactHasher.cs(GetVolumeSerial), tests/Unit/Aud004VolumeTests.cs, tests/Unit/CrossVolumeTests.cs, docs/tasks/AUD004-VolumeGate.md, docs/audit/AUDIT-001.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -24,7 +24,7 @@ fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
 resume_from_exact_step: AUD-004 착수 — 동일/교차 볼륨 분리(볼륨 ID 기반 판단, junction·mount 우회 방어, 격리 디렉터리 스캔 제외, 여유 공간 확인 — TDD 재현 테스트 선행)
-next_task: AUD-004 → AUD-005 (파일 버전·캐시 무결성)
+next_task: AUD-004 → AUD-005 (파일 버전·캐시 무결성) — AUD-004 완료(CP-026)
 ```
 
 ## Phase 0 진행 현황

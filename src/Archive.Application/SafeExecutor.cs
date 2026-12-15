@@ -23,11 +23,15 @@ public sealed class SafeExecutor
 {
     private readonly Database _db;
     private readonly PlanGate _gate;
+    private readonly VolumeGate _volumeGate;
+    private readonly DestinationGate _destGate;
 
-    public SafeExecutor(Database db)
+    public SafeExecutor(Database db, Func<string, ulong?>? volumeResolver = null, Func<string, long>? freeSpaceResolver = null)
     {
         _db = db;
         _gate = new PlanGate(db);
+        _volumeGate = new VolumeGate(volumeResolver);
+        _destGate = new DestinationGate(db, freeSpaceResolver);
     }
 
     public QuarantineOutcome ExecuteQuarantine(string planId, string versionId, string quarantineRoot, CancellationToken ct = default)
@@ -40,6 +44,10 @@ public sealed class SafeExecutor
         _gate.VerifyDigest(planId, storedDigest);
         _gate.RequireNotExecuted(planId, versionId);
         var evidence = _gate.LoadEvidence(versionId);
+
+        // ---- AUD-004 게이트: 볼륨 일련번호 기반 same-volume 검증 + 격이 루트 재유입 방지 ----
+        _volumeGate.RequireSameVolume(evidence.OriginalPath, quarantineRoot);
+        _destGate.RequireDestOutsideScanRoots(quarantineRoot);
 
         var opId = "op-" + Guid.NewGuid().ToString("N")[..12];
         var quarantineId = "q-" + Guid.NewGuid().ToString("N")[..12];

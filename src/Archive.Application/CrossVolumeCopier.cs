@@ -9,6 +9,7 @@ public sealed record CopyOutcome(string OpId, string QuarantineId, string Phase,
 /// <summary>
 /// PRD §14.3 다른 볼륨 검증 복사 (MVP: **원본 제거 없음** — COMMITTED 후에도 source가 유지된다).
 /// AUD-003: **DB가 실행의 유일한 진실 원천** — planId+versionId 식별자만 받고 검증은 PlanGate로 통일한다.
+/// AUD-004: 볼륨 일련번호 기반 교차 볼륨 전용 — 동일 볼륨 전달 시 거부, 격이 루트 재유입 방지, 여유 공간 검증.
 /// PREPARED 저널 선행 → COPYING(.partial, CreateNew exclusive, **잠금 핸들에서 직접 복사** — TOCTOU 방어)
 /// → FLUSHED → DEST_HASH_VERIFIED → DEST_FINALIZED(no replace) → DEST_RECHECKED → COMMITTED.
 /// 실패 시 .partial 유지(임의 삭제 금지) + source 유지 + state=FAILED; 재시도는 새 operation으로 수행한다.
@@ -17,11 +18,15 @@ public sealed class CrossVolumeCopier
 {
     private readonly Database _db;
     private readonly PlanGate _gate;
+    private readonly VolumeGate _volumeGate;
+    private readonly DestinationGate _destGate;
 
-    public CrossVolumeCopier(Database db)
+    public CrossVolumeCopier(Database db, Func<string, ulong?>? volumeResolver = null, Func<string, long>? freeSpaceResolver = null)
     {
         _db = db;
         _gate = new PlanGate(db);
+        _volumeGate = new VolumeGate(volumeResolver);
+        _destGate = new DestinationGate(db, freeSpaceResolver);
     }
 
     public CopyOutcome CopyToVolume(string planId, string versionId, string destinationRoot, CancellationToken ct = default)
@@ -34,6 +39,11 @@ public sealed class CrossVolumeCopier
         _gate.VerifyDigest(planId, storedDigest);
         _gate.RequireNotExecuted(planId, versionId);
         var evidence = _gate.LoadEvidence(versionId);
+
+        // ---- AUD-004 게이트: 교차 볼륨 전용 + 격이 루트 재유입 방지 + 여유 공간 ----
+        _volumeGate.RequireDifferentVolume(evidence.OriginalPath, destinationRoot);
+        _destGate.RequireDestOutsideScanRoots(destinationRoot);
+        _destGate.RequireFreeSpace(destinationRoot, new FileInfo(evidence.OriginalPath).Length);
 
         var opId = "xop-" + Guid.NewGuid().ToString("N")[..12];
         var quarantineId = "xq-" + Guid.NewGuid().ToString("N")[..12];
