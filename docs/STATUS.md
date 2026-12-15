@@ -11,17 +11,17 @@ active_task: 없음 - next3.md §13 범위 완료, 독립 검수 요청 대기
 state: HOLD (P1-013 통합 파이프라인 진입 전 사용자 검토 필수)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: CP-041 (next3.md §13 세션 - P1-000·RGA-001/002·P1-010~012)
-last_completed_task: P1-012 - 지문 인덱스 posting 상한 실제 적용(도달 후 추가 중단), RemoveVersion(파일 단위 삭제), HitCount·TopKTruncated 명시, AlgorithmVersion·파라미터 노출 - 테스트 275개 전부 통과(2회 연속)
+checkpoint_commit: CP-042 (RGA-003~008 완료 + P1-010~012 보완)
+last_completed_task: RGA-008 - VerifiedIntervals 합집합 직접 계산(비율 신뢰 금지), Upscale null→Hold, 상충 관계 Conflict 우선. 이전: RGA-003~007 전체(승인 digest 일원화·활성 소스 예약·keeper 수 MinCopies·보호 정책 대조·경계 시뮬레이션). 테스트 288개 전부 통과 지문 인덱스 posting 상한 실제 적용(도달 후 추가 중단), RemoveVersion(파일 단위 삭제), HitCount·TopKTruncated 명시, AlgorithmVersion·파라미터 노출 - 테스트 275개 전부 통과(2회 연속)
 changed_files(세션): FileMutationGate.cs(신규), SafeExecutor/CrossVolumeCopier/Recovery(P1-000 게이트), NativeFileId(GetIdFromHandle·RenameByHandle), ExactHasher(GetFsFileIdFromHandle), Scanner(P1-010 재작성), TemporalAligner(P1-011), CandidateIndex(P1-012), Database.cs, tests 8개 신규
 contracts_or_ADR_changes: DB 스키마 v2 유지 + operations.related_op_id. 신규 의존성 없음. InternalsVisibleTo(Unit) 추가
 commands_run_and_exit_codes:
   - dotnet test → 성공(275/275, 건너뜀 0)
   - git commit/push → 성공(main = origin/main)
-tests_passed / failed / not_run: 275 / 0 / 0 (dotnet test 실측, 병렬화 비활성화)
+tests_passed / failed / not_run: 288 / 0 / 0 (dotnet test 실측, 병렬화 비활성화)
 fixture_and_dependency_versions: .NET 10, xUnit, Microsoft.Data.Sqlite - repo 고정
 safety_invariants_verified: P1-000 파일 변경 잠금(3 진입점 차단·원본 무변화 실측), INV-01~07 유지
-known_risks_or_blockers: RGA-003~008 미해결(이후 세션), P1-013 진입 전 사용자 검토 필수, 교차 볼륨·대규모 실측(10만+ 히트/지문) 미검증 - 상세: docs/audit/AUDIT-003.md
+known_risks_or_blockers: RGA-007 교차 볼륨 실측 미검증(단일 볼륨 한계), P1-010 물리 디스크 매핑·P1-011 드리프트 분류·P1-012 PDQ 검토 미완료(다음 세션), P1-013 진입 전 사용자 검토 필수 - 상세: docs/audit/AUDIT-003.md
 resume_from_exact_step: 독립 검수 응답 대기 - 승인 시 P1-013(통합 분석 파이프라인) 착수
 next_task: P1-013 (사용자 검토 승인 후) - P1-014~016, GATE B
 ```

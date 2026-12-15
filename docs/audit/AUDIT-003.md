@@ -10,6 +10,18 @@
 | ID | 내용 | 상태 | 이번 세션 결과 |
 |---|---|---|---|
 | P1-000 | 읽기 전용 실행 경로 분리·파일 변경 잠금 | **완료** | FileMutationGate(기본 잠금) — 3 진입점(격리·교차복사·복구) 차단, 해제 수단 internal+InternalsVisibleTo(Unit) 전용(Desktop/CLI·설정 해제 불가), 분석 중 원본 무변화 실측, 테스트는 ModuleInitializer로 유지 |
+| RGA-001 | keeper 핸들 foreach using 즉시 해제 | **완료** | lease 구조(저널 확정까지 유지, finally 전체 해제), 검증 경계 훅 RED 관측 |
+| RGA-002 | 경로 재오픈 방식 신원 조회 | **완료** | GetIdFromHandle(실패=fail closed), 경로-핸들 일치(교체 이동 전 거부), rename PoC |
+| RGA-003 | 승인 digest 일원화 | **완료** | GetApprovalDigest(표시=실행), DRY_RUN 조건부 1행 갱신, 단일 트랜잭션, 재승인 거부 |
+| RGA-004 | 계획 간 예약·MinCopies | **완료** | ux_operations_active_source 부분 고유 인덱스, keeper 수 distinct fs_file_id ≥ MinCopies 실측 |
+| RGA-005 | 보호·백업 정책 | **완료** | plan_items.protected_root/backup_role 기록(마이그레이션), 실행 시 현재 roots 대조 — 불명확·변경 fail closed |
+| RGA-006 | 경계별 장애 검증 | **완료(시뮬레이션)** | RENAMED 직후→Committed, VERIFIED_DEST+양쪽→복구 요구 보존. 실제 Kill은 미검증 |
+| RGA-007 | 교차 볼륨·오프라인 | **미검증** | 단일 볼륨 환경 한계 — 코드 경로(검증 복사)만 커버, 실측 보류 |
+| RGA-008 | 콘텐츠 판정 안전성 | **완료** | VerifiedIntervals 합집합 직접 계산(비율 신뢰 금지), Upscale null→Hold, 상충 관계 Conflict 우선 |
+| P1-010 | 스캐너 개선 | **완료(핵심)** | recursive·시그니처·오류 지속·취소·접근불가 구분. 잔여: 물리 디스크 매핑(§4-13/14), 녹화 감지 고도화, 캐시 성능 실측 |
+| P1-011 | 시간축 정렬 | **완료(핵심)** | 히스토그램 O(N)+O(K·N), B역행·간격 분리. 잔여: 드리프트 분류, 불연속 PTS, 10만+ 실측 |
+| P1-012 | 지문 인덱스 | **완료(핵심)** | 상한 실제 적용·RemoveVersion·HitCount·topK 명시. 잔여: **PDQ 도입 검토**, 10만+ 실측 |
+| P1-013~016 | 통합 파이프라인·품질·GUI·부하 | **진입 금지** | 사용자 검토 후 |
 | RGA-001 | keeper 핸들 foreach using 즉시 해제 | **완료** | keeperHandles lease(저널 확정까지 유지, finally 전체 해제), 검증 경계 훅으로 결함 코드 RED 관측(rename 성공→차단) |
 | RGA-002 | 경로 재오픈 신원 조회·조회 실패 통과 | **완료** | NativeFileId.GetIdFromHandle(열린 핸들 FILE_ID_INFO, 실패=null→fail closed), 경로-핸들 객체 일치 확인(오픈 후 교체 이동 전 거부), 핸들 rename PoC(SetFileInformationByHandle — 객체 보존 실측) |
 | RGA-003~008 | 승인 digest 일원화·계획 간 예약·backup_policy·fault injection·교차볼륨·콘텐츠 판정 | 추적 | 이후 세션(§13 범위 외) |
