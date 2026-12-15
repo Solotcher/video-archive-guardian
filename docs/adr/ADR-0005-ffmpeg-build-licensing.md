@@ -1,6 +1,6 @@
 # ADR-0005: FFmpeg 빌드·배포 라이선스 전략
 
-- 상태: **제안** (Phase 0 보고 후 사용자 승인 시 수락)
+- 상태: **수락** (2026-12-15 사용자 승인)
 - 날짜: 2026-12-15 | 근거: `docs/research/local-environment.md`, `docs/research/opensource-survey.md`, PRD §4.1, §19.1
 
 ## 맥락

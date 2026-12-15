@@ -5,13 +5,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: (없음 — 사용자 승인 대기)
-state: BLOCKED (사용자 승인 대기)
+active_task: T010 (PRD — Domain)
+state: BLOCKED (dotnet SDK 미설치 — 설치 승인 필요)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: CP-006 (Phase 0 완료 커밋)
-last_completed_task: TASK-000~006 전체 — Phase 0 완료 (docs/research/phase0-report.md)
-changed_files: docs/research/phase0-report.md, docs/checkpoints/CP-006-phase0-complete.md, docs/STATUS.md
+checkpoint_commit: CP-007 (ADR 수락·dependency 고정 커밋)
+last_completed_task: Phase 0 전체 완료 + 사용자 승인(ADR-0001~0005 수락) + dependency 고정(third_party/DEPENDENCIES.md)
+changed_files: docs/adr/ADR-0001~0005(수락), third_party/DEPENDENCIES.md, docs/STATUS.md, docs/checkpoints/CP-007-*.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -20,9 +20,9 @@ commands_run_and_exit_codes:
 tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
-known_risks_or_blockers: docs/research/risk-register.md 참조 (R-01~R-10 초기 등록)
-resume_from_exact_step: 사용자 승인 대기. 승인 시 → third_party dependency lock manifest + PRD T010(Domain) 착수. 승인 거부/수정 시 → 해당 ADR 개정 후 재보고
-next_task: (사용자 결정 대기)
+known_risks_or_blockers: **dotnet SDK 미설치(런타임만 존재) — T010 착수 blocker**, fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
+resume_from_exact_step: T010 착수 blocker 해소 — .NET 10 SDK 설치(사용자 승인 하 winget 등) → dotnet --list-sdks 확인 → sln + src/Archive.Domain 생성(PRD T010: interval·identity·policies, unit fixtures, no file mutation)
+next_task: T010 Domain → T011 SQLite schema. fpcalc v1.6.2 확보(FFmpeg 기반 LGPL 빌드)도 병행 필요
 ```
 
 ## Phase 0 진행 현황

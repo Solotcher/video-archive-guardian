@@ -1,6 +1,6 @@
 # ADR-0001: 기존 프로젝트 재사용 전략
 
-- 상태: **제안** (Phase 0 보고 후 사용자 승인 시 수락)
+- 상태: **수락** (2026-12-15 사용자 승인)
 - 날짜: 2026-12-15 | 근거 조사: `docs/research/opensource-survey.md` (TASK-002), `docs/research/PRD-analysis.md`
 
 ## 맥락

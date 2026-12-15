@@ -1,6 +1,6 @@
 # ADR-0003: 영상·오디오 지문 및 시간 정렬
 
-- 상태: **제안** (Phase 0 보고 후 사용자 승인 시 수락)
+- 상태: **수락** (2026-12-15 사용자 승인)
 - 날짜: 2026-12-15 | 근거: `docs/research/fingerprint-indexing.md` (TASK-004), `docs/research/ffmpeg-decode-paths.md` (TASK-003), PRD §7~§8, §11
 
 ## 맥락
