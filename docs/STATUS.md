@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: AUD-007 (next.md — 트랙 보존 판정 보강)
-state: IN_PROGRESS (감사 보완 STEP 02 — AUD-006 완료)
+active_task: AUD-008 (next.md — 품질 비교 fail closed)
+state: IN_PROGRESS (감사 보완 STEP 02 — AUD-007 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-028 — AUD-006 커밋)
-last_completed_task: AUD-006 — CoverageVerifier segments 실사용 필터링(tA∈세그먼트+오프셋 일치), B 단조성 역행 제외, 범위 클리핑, 4종 구간 분리(Candidate/Verified/Unique/Unknown — Verified·Unique 미수행 시 빈 목록), ratio 클램프 — TDD(RED 6/6→GREEN), 테스트 178개 전부 통과
-changed_files: src/Archive.Application/CoverageVerifier.cs, tests/Unit/Aud006CoverageTests.cs, tests/Unit/CoverageVerifierTests.cs, tests/Unit/MultiFilePlannerTests.cs, docs/tasks/AUD006-Coverage.md, docs/audit/AUDIT-001.md, docs/STATUS.md
+checkpoint_commit: (CP-029 — AUD-007 커밋)
+last_completed_task: AUD-007 — TrackVerifier 확장(audioContentEvidence 입력: Different 격상·Same 내용 검증됨), TrackComparison 확장(HasUncertainTrack·AudioContentVerified), MultiFilePlanner(Unknown·미검증 오디오 격이 금지 — Hold TRACK_CONTENT_UNVERIFIED), 다중 트랙 언어 기준 대응 정렬 — TDD(RED→GREEN), 테스트 186개 전부 통과
+changed_files: src/Archive.Application/CoverageVerifier.cs(TrackVerifier), src/Archive.Application/MultiFilePlanner.cs, tests/Unit/Aud007TrackTests.cs, tests/Unit/Aud007PlannerTests.cs, tests/Unit/MultiFilePlannerTests.cs, docs/tasks/AUD007-Tracks.md, docs/audit/AUDIT-001.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: AUD-004 착수 — 동일/교차 볼륨 분리(볼륨 ID 기반 판단, junction·mount 우회 방어, 격리 디렉터리 스캔 제외, 여유 공간 확인 — TDD 재현 테스트 선행)
-next_task: AUD-006 → AUD-007 (트랙 보존 판정 보강) — AUD-006 완료(CP-028)
+resume_from_exact_step: AUD-008 착수 — 품질 비교 fail closed(지표 없음=Unknown, NaN·Infinity 거부, UnknownDimensions 실측 기준, 업스케일 의심=REVIEW — TDD 재현 테스트 선행)
+next_task: AUD-008 → AUD-009 (복구 저널·장애 대응) — AUD-007 완료(CP-029)
 ```
 
 ## Phase 0 진행 현황

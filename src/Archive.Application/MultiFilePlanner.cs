@@ -114,12 +114,21 @@ public sealed class MultiFilePlanner
         {
             return (PlanDecision.Conflict, "UNIQUE_VIDEO");
         }
-        // 트랙 보존 (INV-02) — 정보 없으면 Hold(fail closed)
+        // 트랙 보존 (INV-02·AUD-007) — 정보 없으면 Hold(fail closed)
         if (r.Tracks is null)
         {
             return (PlanDecision.Hold, "INSUFFICIENT_EVIDENCE");
         }
-        if (r.Tracks.HasUniqueTrack)
+        if (r.Tracks.HasUniqueTrack || r.Tracks.HasUncertainTrack)
+        {
+            return (PlanDecision.Conflict, "TRACK_MISMATCH"); // Unknown 포함 — 격이 금지
+        }
+        // AUD-007 — 오디오 내용 검증 결과가 없고 메타가 Same이면 내용 미검증(Hold)
+        if (!r.Tracks.AudioContentVerified && r.Tracks.Audio == TrackPresence.Same)
+        {
+            return (PlanDecision.Hold, "TRACK_CONTENT_UNVERIFIED");
+        }
+        if (r.Tracks.Audio == TrackPresence.Different)
         {
             return (PlanDecision.Conflict, "TRACK_MISMATCH");
         }

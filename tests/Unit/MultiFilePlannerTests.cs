@@ -30,7 +30,8 @@ public class MultiFilePlannerTests
 
     private static TrackComparison SameTracks(bool unique = false) =>
         new(Video: TrackPresence.Same, Audio: unique ? TrackPresence.OnlyInB : TrackPresence.Same,
-            Subtitle: TrackPresence.Same, HasUniqueTrack: unique);
+            Subtitle: TrackPresence.Same, HasUniqueTrack: unique,
+            HasUncertainTrack: false, AudioContentVerified: true); // AUD-007 — 오디오 내용 검증됨 시나리오(fpcalc 지문 비교 후)
 
     private static RelationshipEvidence Evidence(string candidate, string keeper, long totalUs,
         CoverageVerification? coverage = null, TrackComparison? tracks = null, QualityComparison? quality = null) =>

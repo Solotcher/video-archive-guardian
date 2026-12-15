@@ -119,28 +119,52 @@ public enum TrackPresence { Same, OnlyInA, OnlyInB, Different, Unknown }
 
 public sealed record TrackInfo(string Type, string? Codec, int? Channels, string? Language);
 
+/// <summary>
+/// AUD-007 확장 — HasUncertainTrack: 유형별 상태에 Unknown이 존재(미확인 속성 — 격이 금지).
+/// AudioContentVerified: 오디오 **내용**(지문)이 실제로 검증되었는지 — 메타데이터 일치만으로는 false이며,
+/// false인 오디오 Same은 자동 격이 근거가 될 수 없다(감사: 메타데이터만으로 내용 동일 확정 금지).
+/// </summary>
 public sealed record TrackComparison(
     TrackPresence Video, TrackPresence Audio, TrackPresence Subtitle,
-    bool HasUniqueTrack);
+    bool HasUniqueTrack,
+    bool HasUncertainTrack = false,
+    bool AudioContentVerified = false);
 
 /// <summary>
-/// 트랙 보존 비교 (PRD §8.2 — 영상/오디오/자막 구분, INV-02).
+/// 트랙 보존 비교 (PRD §8.2 — 영상/오디오/자막 구분, INV-02, AUD-007).
 /// - 한쪽에만 있는 트랙은 OnlyInA/B이며 HasUniqueTrack=true — **자동 처리 금지 근거**(INV-02).
-/// - 속성(코덱·채널·언어)이 미확인이면 Unknown — Same 판정 금지(fail closed).
+/// - 속성(코덱·채널·언어)이 미확인이면 Unknown — Same 판정 금지(fail closed), HasUncertainTrack=true.
+/// - **audioContentEvidence**(오디오 지문 비교 결과): Different → 동일 코덱이어도 Different 격상;
+///   Same → 내용 검증됨; 없음 → 메타데이터만 일치(내용 미검증).
+/// - 다중 오디오 트랙은 언어 기준으로 대응 정렬한다(메타 누락 ≠ 트랙 부재 구분 유지).
 /// </summary>
 public sealed class TrackVerifier
 {
-    public TrackComparison VerifyTracks(IReadOnlyList<TrackInfo> tracksA, IReadOnlyList<TrackInfo> tracksB)
+    public TrackComparison VerifyTracks(
+        IReadOnlyList<TrackInfo> tracksA,
+        IReadOnlyList<TrackInfo> tracksB,
+        TrackPresence? audioContentEvidence = null)
     {
         var video = Compare(tracksA, tracksB, "Video");
         var audio = Compare(tracksA, tracksB, "Audio");
         var subtitle = Compare(tracksA, tracksB, "Subtitle");
 
+        // AUD-007 — 오디오 내용 검증 결과 격상: 메타 Same이어도 지문이 다르면 Different(내용 다름 구분)
+        if (audioContentEvidence == TrackPresence.Different)
+        {
+            audio = TrackPresence.Different;
+        }
+        var audioContentVerified = audioContentEvidence == TrackPresence.Same && audio == TrackPresence.Same;
+
         var hasUnique = video is TrackPresence.OnlyInA or TrackPresence.OnlyInB
             || audio is TrackPresence.OnlyInA or TrackPresence.OnlyInB
             || subtitle is TrackPresence.OnlyInA or TrackPresence.OnlyInB;
 
-        return new TrackComparison(video, audio, subtitle, hasUnique);
+        var hasUncertain = video == TrackPresence.Unknown
+            || audio == TrackPresence.Unknown
+            || subtitle == TrackPresence.Unknown;
+
+        return new TrackComparison(video, audio, subtitle, hasUnique, hasUncertain, audioContentVerified);
     }
 
     private static TrackPresence Compare(IReadOnlyList<TrackInfo> a, IReadOnlyList<TrackInfo> b, string type)
@@ -183,12 +207,15 @@ public sealed class TrackVerifier
         return anyUnknown ? TrackPresence.Unknown : TrackPresence.Same;
     }
 
+    /// <summary>AUD-007 — 다중 오디오/자막 트랙 대응: 언어 우선, 다음 코덱 기준으로 안정 정렬한다.</summary>
     private static (TrackInfo A, TrackInfo B) SortStable(TrackInfo a, TrackInfo b)
     {
-        if (a.Codec != null && b.Codec != null && string.CompareOrdinal(a.Codec, b.Codec) > 0)
-        {
-            return (b, a);
-        }
-        return (a, b);
+        var aKey = (a.Language ?? "", a.Codec ?? "", a.Channels ?? -1);
+        var bKey = (b.Language ?? "", b.Codec ?? "", b.Channels ?? -1);
+        var cmp = Comparer<(string, string, int)>.Create((x, y) =>
+            string.CompareOrdinal(x.Item1, y.Item1) is var lang && lang != 0 ? lang
+            : string.CompareOrdinal(x.Item2, y.Item2) is var codec && codec != 0 ? codec
+            : x.Item3.CompareTo(y.Item3));
+        return cmp.Compare(aKey, bKey) <= 0 ? (a, b) : (b, a);
     }
 }
