@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: T052 (PRD — quality metrics/upscale suspicion)
-state: IN_PROGRESS (Phase 1 — T051 완료, TDD)
+active_task: T053 (PRD — multi-file planner/review)
+state: IN_PROGRESS (Phase 1 — T052 완료, TDD)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-019 — T051 Coverage 커밋)
-last_completed_task: T051 — CoverageVerifier(히트 간격 maxGap 연결 정책, Verified/Unknown partition 누수 없음, 보수적 하한, ratio null=측정불가, IntervalSet 재사용) + TrackVerifier(유형별 구분, Unknown fail closed, HasUniqueTrack INV-02) — TDD(RED 9/9→GREEN), 테스트 106개 전부 통과(실패 0)
-changed_files: src/Archive.Application/CoverageVerifier.cs, tests/Unit/CoverageVerifierTests.cs, docs/tasks/T051-Coverage.md, docs/STATUS.md
+checkpoint_commit: (CP-020 — T052 Quality 커밋)
+last_completed_task: T052 — QualityComparator(Pareto 규칙, margin, 트레이드오프=ParetoEqual) + UpscaleAssessor(방어적 3구간, ConfirmedOriginal 부재 INV 테스트, VMAF 절대 우위 금지 테스트) — TDD(RED 9/9→GREEN), 테스트 116개 전부 통과(실패 0)
+changed_files: src/Archive.Application/QualityMetrics.cs, tests/Unit/QualityMetricsTests.cs, docs/tasks/T052-Quality.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: T052 착수 — quality metrics/upscale suspicion (known reference ranking, unknown cases — PRD §9·M12)
-next_task: T052 → T053 (multi-file planner/review)
+resume_from_exact_step: T053 착수 — multi-file planner/review (direct proof, conflicts, no cascading removal — PRD §10.3 전체 게이트·M13 확장, T051 coverage 연계)
+next_task: T053 → T060 (Avalonia UI/progress/results/timeline)
 ```
 
 ## Phase 0 진행 현황
