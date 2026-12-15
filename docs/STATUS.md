@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: GA-002 (next2.md — 파일 잠금 수명 및 실제 신원 기반 TOCTOU 방어)
-state: IN_PROGRESS (감사 보완 v2 — GA-001 완료)
+active_task: GA-003 (next2.md — 승인 스냅샷 완전성 및 원자적 실행 예약)
+state: IN_PROGRESS (감사 보완 v2 — GA-002 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-032 — GA-001 커밋)
-last_completed_task: GA-001 — RetentionPlanner 그룹별 keeper 의존 관계 plan_dependencies 기록(다른 그룹 keeper 참조 버그 수정), PlanGate.KeeperVersionsForItem(후보별 직접 keeper만, 오프라인 포함), keeper 없음 fail closed, MinCopies/KEEPRESERVE reserve_state 기록, 동일 후보 중복 실행·상대 keeper 격이 거부 — 테스트 200개 전부 통과
-changed_files: src/Archive.Application/RetentionPlanner.cs, src/Archive.Application/PlanGate.cs, src/Archive.Application/SafeExecutor.cs, src/Archive.Application/CrossVolumeCopier.cs, tests/Unit/Ga001GroupTests.cs, docs/audit/AUDIT-002.md, docs/tasks/AUD004-VolumeGate.md, docs/STATUS.md
+checkpoint_commit: (CP-033 — GA-002 커밋)
+last_completed_task: GA-002 — ExactHasher.OpenKeeperLockedRead(FileShare.Read — 쓰기·삭제·rename 차단), keeper 핸들 작업 완료까지 유지(finally 해제), NativeFileId 핸들 기반 신원으로 후보·keeper fs_file_id DB 대조(경로 교체 감지), rename 후 dest 신원+해시 이중 검증 — TDD(RED 3/6 재현→GREEN), 테스트 206개 전부 통과
+changed_files: src/Archive.Application/ExactHasher.cs(OpenKeeperLockedRead·GetFsFileId), src/Archive.Application/SafeExecutor.cs, src/Archive.Application/CrossVolumeCopier.cs, tests/Unit/Ga002LockTests.cs, docs/audit/AUDIT-002.md, docs/tasks/GA002-Lock.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: GA-002 착수 — 파일 잠금 수명(keeper 핸들 작업 완료까지 유지)·FILE_ID_INFO 신원 대조·핸들 기반 rename 검증 (TDD 재현 테스트 선행)
-next_task: GA-002 → GA-003 (승인 스냅샷 완전성·원자적 실행 예약) — AUD-007 완료(CP-029)
+resume_from_exact_step: GA-003 착수 — 승인 스냅샷 완전성(canonical snapshot에 신원·경로·해시·MinCopies·의존 관계 포함), 원자적 실행 예약(조건부 갱신으로 중복 방지), KEEP PROPOSED 상태 정리 (TDD 재현 테스트 선행)
+next_task: GA-003 → GA-004 (목적지 경로·볼륨 검증 보강) — AUD-007 완료(CP-029)
 ```
 
 ## Phase 0 진행 현황

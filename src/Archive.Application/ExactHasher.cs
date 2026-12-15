@@ -26,6 +26,13 @@ public static class ExactHasher
     /// </summary>
     public static ulong? GetVolumeSerial(string path) => NativeFileId.GetId(path)?.VolumeSerial;
 
+    /// <summary>감사 GA-002 — 경로의 파일 객체 신원(fs_file_id 형식 문자열). Scanner.BuildFileId와 동일 형식.</summary>
+    public static string? GetFsFileId(string path)
+    {
+        var id = NativeFileId.GetId(path);
+        return id is { } v ? $"vol{v.VolumeSerial:x16}-{v.Low:x16}{v.High:x16}" : null;
+    }
+
     public static PartialHashResult ComputePartial(string path, PartialHashSpec spec, CancellationToken ct = default)
     {
         using var stream = OpenReadShared(path);
@@ -66,6 +73,15 @@ public static class ExactHasher
     /// </summary>
     public static FileStream OpenLockedRead(string path) => new(
         path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+        bufferSize: 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    /// <summary>
+    /// 감사 GA-002 — keeper 전용 잠금 핸들: FileShare.Read만 허용해 쓰기·삭제·rename을 모두 차단한다.
+    /// keeper는 이동 대상이 아니므로 Delete 공유가 불필요하며, 잠금 유지 시 외부의 경로 교체가 불가능하다.
+    /// 잠금 획득 실패는 IOException — fail closed 한다.
+    /// </summary>
+    public static FileStream OpenKeeperLockedRead(string path) => new(
+        path, FileMode.Open, FileAccess.Read, FileShare.Read,
         bufferSize: 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
     /// <summary>열린 스트림(잠금 핸들)에서 SHA-256 전체 해시를 계산한다.</summary>

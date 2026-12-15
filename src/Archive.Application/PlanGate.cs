@@ -101,12 +101,12 @@ internal sealed class PlanGate
         }
     }
 
-    /// <summary>실행 직전 재검증: version의 경로·file_id·sha256·protected를 DB에서 로드(fail closed).</summary>
+    /// <summary>실행 직전 재검증: version의 경로·file_id·sha256·fs_file_id·protected를 DB에서 로드(fail closed).</summary>
     public ExecutionEvidence LoadEvidence(string versionId)
     {
         using var cmd = _db.Connection.CreateCommand();
         cmd.CommandText = """
-            SELECT f.file_id, p.original_path, v.sha256, r.protected
+            SELECT f.file_id, p.original_path, v.sha256, r.protected, f.fs_file_id
             FROM file_versions v
             JOIN files f ON f.file_id = v.file_id
             JOIN paths p ON p.file_id = f.file_id AND p.online = 1
@@ -130,7 +130,21 @@ internal sealed class PlanGate
         {
             throw new InvalidOperationException("기대 해시가 확정되지 않아 실행할 수 없습니다(fail closed).");
         }
-        return new ExecutionEvidence(versionId, (long)r[0], r.GetString(1), sha);
+        var fsFileId = r.IsDBNull(4) ? null : r.GetString(4);
+        return new ExecutionEvidence(versionId, (long)r[0], r.GetString(1), sha, fsFileId);
+    }
+
+    /// <summary>GA-002 — version의 DB 기록 파일 신원(fs_file_id) 조회.</summary>
+    public string? FsFileIdOf(string versionId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT f.fs_file_id FROM files f
+            JOIN file_versions v ON v.file_id = f.file_id
+            WHERE v.version_id = $id;
+            """;
+        cmd.Parameters.AddWithValue("$id", versionId);
+        return cmd.ExecuteScalar() as string;
     }
 
     /// <summary>keeper 목록(DB 기반) — 경로 포함. 오프라인 keeper도 포함해 소실 검증을 우회할 수 없다.</summary>
@@ -200,7 +214,7 @@ internal sealed class PlanGate
         return cmd.ExecuteScalar() as string;
     }
 
-    public sealed record ExecutionEvidence(string VersionId, long FileId, string OriginalPath, string Sha256);
+    public sealed record ExecutionEvidence(string VersionId, long FileId, string OriginalPath, string Sha256, string? FsFileId);
 }
 
 /// <summary>

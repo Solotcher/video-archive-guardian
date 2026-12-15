@@ -68,7 +68,7 @@ public sealed class SafeExecutor
         InsertJournal(opId, quarantineId, planId, itemId, evidence, destPath);
         MarkPlanItemState(planId, versionId, "EXECUTING");
 
-        var outcome = RunPhases(opId, quarantineId, evidence.OriginalPath, destPath, evidence.Sha256, keepers, ct);
+        var outcome = RunPhases(opId, quarantineId, versionId, evidence.OriginalPath, destPath, evidence.Sha256, evidence.FsFileId, keepers, ct);
         if (outcome.Success)
         {
             MarkPlanItemExecuted(planId, versionId);
@@ -77,8 +77,8 @@ public sealed class SafeExecutor
     }
 
     private (string Phase, bool Success, string? Error) RunPhases(
-        string opId, string quarantineId, string sourcePath, string destPath, string expectedHash,
-        IReadOnlyList<(string VersionId, string Path)> keepers, CancellationToken ct)
+        string opId, string quarantineId, string versionId, string sourcePath, string destPath, string expectedHash,
+        string? expectedFsFileId, IReadOnlyList<(string VersionId, string Path)> keepers, CancellationToken ct)
     {
         FileStream? sourceHandle = null;
         try
@@ -92,12 +92,20 @@ public sealed class SafeExecutor
                 {
                     throw new FileNotFoundException($"keeper 소실(keeper lock): {keeperPath}");
                 }
-                using var keeperHandle = ExactHasher.OpenLockedRead(keeperPath);
+                // GA-002 — keeper 쓰기·삭제·rename 차단 잠금(작업 완료까지 유지)
+                using var keeperHandle = ExactHasher.OpenKeeperLockedRead(keeperPath);
                 var keeperHash = ExactHasher.ComputeFullFromStream(keeperHandle, ct);
                 if (keeperHash.Hex != expectedHash)
                 {
                     throw new InvalidDataException(
                         $"keeper 내용이 계획 시점과 다름 — exact 관계 붕괴(격리 중단): {keeperPath}");
+                }
+                // GA-002 — keeper 열린 핸들 파일 객체 신원과 DB 기록 대조
+                var keeperFsId = ExactHasher.GetFsFileId(keeperPath);
+                var keeperDbFsId = _gate.FsFileIdOf(keeperVersion);
+                if (keeperFsId is not null && keeperDbFsId is not null && keeperFsId != keeperDbFsId)
+                {
+                    throw new InvalidDataException($"keeper 파일 신원 불일치 — 경로 교체 감지(GA-002): {keeperPath}");
                 }
                 var keeperCache = GetCachedSha256(keeperVersion);
                 if (keeperCache is not null && keeperCache != keeperHash.Hex)
@@ -113,6 +121,12 @@ public sealed class SafeExecutor
             {
                 throw new InvalidDataException("source 해시 불일치 — 변경된 파일은 격리하지 않는다");
             }
+            // GA-002 — 열린 핸들 파일 객체 신원과 DB 기록 대조
+            var sourceFsId = ExactHasher.GetFsFileId(sourcePath);
+            if (sourceFsId is not null && sourceFsId != expectedFsFileId)
+            {
+                throw new InvalidDataException("source 파일 신원 불일치 — 경로 교체 감지(GA-002)");
+            }
             SetPhase(opId, "VERIFIED_SOURCE_KEEPERS");
 
             // ---- RENAME_INTENT → RENAMED (no replace, same volume — 잠금 핸들 유지) ----
@@ -120,13 +134,19 @@ public sealed class SafeExecutor
             File.Move(sourcePath, destPath, overwrite: false);
             SetPhase(opId, "RENAMED");
 
-            // ---- VERIFIED_DEST — 같은 잠금 핸들로 재검증(rename 후 핸들은 동일 파일 객체를 가리킨다) ----
+            // ---- VERIFIED_DEST — 잠금 핸들 재해시 + dest 경로 신원·해시 이중 검증(GA-002) ----
             ct.ThrowIfCancellationRequested();
             sourceHandle.Seek(0, SeekOrigin.Begin);
             var destHash = ExactHasher.ComputeFullFromStream(sourceHandle, ct);
             if (destHash.Hex != expectedHash)
             {
                 throw new InvalidDataException("dest 해시 불일치 — 이동 검증 실패");
+            }
+            // 원본 핸들 재해시만으로는 부족 — dest 경로가 검증한 파일 객체를 가리키는지 신원으로 재확인
+            var destFsId = ExactHasher.GetFsFileId(destPath);
+            if (destFsId is not null && destFsId != expectedFsFileId)
+            {
+                throw new InvalidDataException("dest 경로가 다른 파일 객체를 가리킵니다 — 경로 교체 감지(GA-002)");
             }
             SetPhase(opId, "VERIFIED_DEST");
 

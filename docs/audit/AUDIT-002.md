@@ -122,6 +122,8 @@ SafeExecutor 및 CrossVolumeCopier는 반환된 모든 keeper를 현재 후보�
 
 테스트는 동기화 지점 또는 별도 프로세스를 이용하여 실제 경쟁 상황을 재현해야 한다.
 
+**상태: 완료 (2026-12-16)** — ExactHasher.OpenKeeperLockedRead 추가(FileShare.Read — 쓰기·삭제·rename 모두 차단, keeper는 이동 대상이 아니므로 Delete 공유 불필요), keeper 핸들을 작업 완료/실패까지 List 수집 후 finally 해제, NativeFileId 핸들 기반 신원 조회로 후보·keeper의 fs_file_id DB 대조(경로 교체 감지), rename 후 dest 경로 신원+해시 이중 검증(원본 핸들 재해시만으로 대체하지 않음), CrossVolumeCopier 동일 적용. TDD RED 3/6(나머지는 구현 전 컴파일 실패로 RED 확인)→GREEN, 테스트 206/206. 미착수 잔여: 별도 프로세스 경쟁 재현은 fault-injection 확장 과제.
+
 ## 4. GA-003 — 승인 스냅샷 완전성 및 원자적 실행 예약
 
 우선순위: P0
