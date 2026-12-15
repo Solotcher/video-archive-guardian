@@ -2,6 +2,9 @@ using Archive.Storage;
 
 namespace Archive.Application;
 
+/// <summary>P1-013 — 분석 모드(§5 작업 관리): Quick=인벤토리·정확 중복만, Balanced/Deep=지문 생성 단계 추가.</summary>
+public enum AnalysisMode { Quick, Balanced, Deep }
+
 /// <summary>P1-013 — 읽기 전용 보존 권장 항목.</summary>
 public sealed record RetentionRecommendation(string Path, string Decision, string Reason);
 
@@ -18,13 +21,12 @@ public sealed class AnalysisPipeline
 
     public AnalysisPipeline(Database db) => _db = db;
 
-    public AnalysisReport Analyze(IReadOnlyList<string> roots, CancellationToken cancellation = default)
+    public AnalysisReport Analyze(IReadOnlyList<string> roots, AnalysisMode mode = AnalysisMode.Quick, CancellationToken cancellation = default)
     {
         var scanner = new Scanner(_db);
         int files = 0;
         foreach (var root in roots)
         {
-            ct(cancellation);
             var rootId = scanner.RegisterRoot(root);
             var result = scanner.Scan(rootId, cancellation);
             files += result.ScannedFiles;
