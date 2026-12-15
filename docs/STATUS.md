@@ -5,13 +5,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: TASK-002
+active_task: TASK-003
 state: IN_PROGRESS
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-000 커밋 64bbe9e, CP-001은 TASK-001 커밋과 동일)
-last_completed_task: TASK-001 (PRD 분석 문서 작성 — 불변조건·Phase 0 Gate 매핑)
-changed_files: docs/research/PRD-analysis.md, docs/STATUS.md
+checkpoint_commit: (CP-002는 TASK-002 커밋과 동일)
+last_completed_task: TASK-002 (오픈소스 검증 — 5개 프로젝트 릴리스·라이선스·재사용 판정)
+changed_files: docs/research/opensource-survey.md, docs/research/local-environment.md, docs/research/risk-register.md, docs/research/dependency-candidates.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -21,8 +21,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: docs/research/risk-register.md 참조 (R-01~R-10 초기 등록)
-resume_from_exact_step: TASK-002 시작 — 오픈소스 프로젝트 검증(VDF/Czkawka/Similario/PDQ/Chromaprint 릴리스·라이선스·재사용)부터
-next_task: TASK-002 → 완료 후 TASK-003 (FFmpeg CPU vs D3D11VA)
+resume_from_exact_step: TASK-003 시작 — ffmpeg CPU vs D3D11VA 검증(로컬 9.0.1 gyan.dev 빌드 사용, docs/research/local-environment.md 참조)
+next_task: TASK-003 → 완료 후 TASK-004 (지문·인덱싱 타당성)
 ```
 
 ## Phase 0 진행 현황
@@ -31,7 +31,7 @@ next_task: TASK-002 → 완료 후 TASK-003 (FFmpeg CPU vs D3D11VA)
 |---|---|---|
 | TASK-000 | 저장소 초기화·문서 구조·PRD 등록·위험 register·의존성 후보표 | 완료 |
 | TASK-001 | PRD 분석: 요구사항·불변조건·Phase 0 검증 항목 매핑 | 완료 |
-| TASK-002 | 오픈소스 검증: VDF/Czkawka/Similario/PDQ/Chromaprint 릴리스·라이선스·재사용 | 대기 |
+| TASK-002 | 오픈소스 검증: VDF/Czkawka/Similario/PDQ/Chromaprint 릴리스·라이선스·재사용 | 완료 |
 | TASK-003 | FFmpeg CPU vs RX 7600 D3D11VA 디코딩 경로 검증 | 대기 |
 | TASK-004 | 지문·부분 중복·대용량 인덱싱 타당성 검토 | 대기 |
 | TASK-005 | ADR 작성 (재사용·언어/GUI·지문·인덱스·배포·라이선스) | 대기 |
