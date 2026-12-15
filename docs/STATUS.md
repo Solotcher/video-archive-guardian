@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: T080 (PRD — offline release, SBOM, user docs)
-state: IN_PROGRESS (Phase 1 — T070 완료)
+active_task: (없음 — Phase 1 TASK 전체 완료, 사용자 검토 대기)
+state: 완료 (Phase 1 — T080 포함 전체 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-024 — T070 ScaleBench 커밋)
-last_completed_task: T070 — ScaleBench 10k 실측(인덱스 삽입 0.6s/100k 해시, 조회 0.3ms, 메모리 48MB, brute 대비 8.4×, hot key 없음, SQLite 10k/50k 0.12s/0.59s, RM 상한 준수), 24h soak 미실측 명시+재현 스크립트, 보고서 docs/research/scale-bench.md, 테스트 143개 회귀 없음
-changed_files: benchmarks/ScaleBench/*, benchmarks/results/scale-bench-*.txt, benchmarks/run_soak_24h.ps1, docs/research/scale-bench.md, docs/tasks/T070-ScaleBench.md, docs/STATUS.md
+checkpoint_commit: (CP-025 — T080 Release 커밋)
+last_completed_task: T080 — SBOM(CycloneDX 1.5, drift 검증 테스트 4개 통과), publish-offline.ps1(self-contained exe 생성·manifest 실측), docs/recovery.md, docs/user-guide.md, clean VM 미실측 명시
+changed_files: sbom/cyclonedx.json, tests/Unit/SbomTests.cs, scripts/publish-offline.ps1, docs/recovery.md, docs/user-guide.md, .gitignore, docs/tasks/T080-Release.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: T080 착수 — offline release, SBOM, user docs (clean VM, no network, recovery docs — PRD §20.2·§19.1)
-next_task: T080 완료 후 Phase 1 정리 — 사용자 검토
+resume_from_exact_step: Phase 1 전체 완료 — 사용자 검토 대기. 후속 과제: PDQ C++ 어댑터(ADR-0003 1차 지문 교체), 24h soak 실측, clean VM 검증, 릴리스 배포(LGPL FFmpeg 빌드 교체 승인)
+next_task: (사용자 결정 대기)
 ```
 
 ## Phase 0 진행 현황

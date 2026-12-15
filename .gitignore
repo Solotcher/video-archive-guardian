@@ -35,6 +35,7 @@ benchmarks/data/
 .tmp/
 cache/
 *.partial
+dist/
 
 # 개인 작업 로그 (원본 경로 노출 방지)
 logs/

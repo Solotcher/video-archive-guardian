@@ -1,0 +1,77 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:0f0e9d8c-7b6a-5432-1098-fedcba987654",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-15T14:00:00Z",
+    "tools": [{ "vendor": "VAG", "name": "manual-cyclonedx", "version": "1" }],
+    "properties": [
+      { "name": "vag:notices", "value": "THIRD_PARTY_NOTICES.md" }
+    ]
+  },
+  "components": [
+    {
+      "type": "application",
+      "name": "Archive.Desktop",
+      "version": "0.1.0-phase1",
+      "licenses": [{ "license": { "id": "MIT" } }]
+    },
+    {
+      "type": "library",
+      "name": "Avalonia",
+      "version": "12.2.1",
+      "purl": "pkg:nuget/Avalonia@12.2.1",
+      "licenses": [{ "license": { "id": "MIT" } }]
+    },
+    {
+      "type": "library",
+      "name": "Avalonia.Desktop",
+      "version": "12.2.1",
+      "purl": "pkg:nuget/Avalonia.Desktop@12.2.1",
+      "licenses": [{ "license": { "id": "MIT" } }]
+    },
+    {
+      "type": "library",
+      "name": "Avalonia.Themes.Fluent",
+      "version": "12.2.1",
+      "purl": "pkg:nuget/Avalonia.Themes.Fluent@12.2.1",
+      "licenses": [{ "license": { "id": "MIT" } }]
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Data.Sqlite",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/Microsoft.Data.Sqlite@11.0.1",
+      "licenses": [{ "license": { "id": "MIT" } }]
+    },
+    {
+      "type": "library",
+      "name": "xunit",
+      "version": "10.0.0",
+      "purl": "pkg:nuget/xunit@10.0.0",
+      "licenses": [{ "license": { "id": "Apache-2.0" } }],
+      "properties": [{ "name": "vag:scope", "value": "test-only — 배포 패키지 미포함" }]
+    },
+    {
+      "type": "application",
+      "name": "ffmpeg",
+      "version": "9.0.1",
+      "licenses": [{ "license": { "id": "GPL-3.0-only" } }],
+      "properties": [
+        { "name": "vag:bundling", "value": "개발 전용 — GPL v3 빌드는 번들 배포 금지, 배포 시 LGPL 구성 빌드로 교체(ADR-0005)" },
+        { "name": "vag:sha256", "value": "57C56E369D5B4873B4D93FC1A1D833CB7CD8BC9325C14B05C34CE60B22842D8A" }
+      ]
+    },
+    {
+      "type": "application",
+      "name": "fpcalc",
+      "version": "1.6.2",
+      "licenses": [{ "license": { "id": "LGPL-2.1-only" } }],
+      "properties": [
+        { "name": "vag:bundling", "value": "FFmpeg 기반 LGPL 빌드 — 번들 시 고지문·소스 안내 이행" },
+        { "name": "vag:sha256", "value": "1FFF0E00387AE96EB461F9913511E3ADFD4F634CF80C67C761FC88F69027251E" }
+      ]
+    }
+  ]
+}
