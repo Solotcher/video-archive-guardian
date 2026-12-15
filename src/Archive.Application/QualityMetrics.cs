@@ -19,28 +19,27 @@ public sealed record QualityComparison(
 /// </summary>
 public static class QualityComparator
 {
+    /// <summary>GA-007 — 필수 품질 평가 항목 스키마. 이 중 하나라도 측정 목록에 없으면 Unknown 차원이다.</summary>
+    public static readonly string[] RequiredDimensions = ["resolution", "bitrate", "vmaf"];
+
     /// <summary>
     /// AUD-008 fail closed — 측정 지표가 없으면 Tie가 아니라 **Unknown**(판정 근거 없음).
-    /// NaN·Infinity 값과 무효 margin(0 이하)은 Unknown 차원으로 처리해 우위 판정에서 제외한다.
-    /// UnknownDimensions는 실측 기준(목록 내 미측정 차원 수)으로 계산한다.
+    /// NaN·Infinity 값과 무효 margin(0 이하 또는 1 이상 — GA-007 허용 범위 명시)은 Unknown 차원으로 처리한다.
+    /// GA-007 — 측정 목록에서 빠진 필수 항목도 UnknownDimensions에 포함한다.
     /// </summary>
     public static QualityComparison Compare(IReadOnlyList<QualityMetric> metrics)
     {
-        if (metrics.Count == 0)
-        {
-            return new QualityComparison(QualityVerdict.Unknown, 0, 0, UnknownDimensions: 0);
-        }
-
-        int betterA = 0, betterB = 0, unknown = 0;
+        int betterA = 0, betterB = 0, unknown = 0, valid = 0;
 
         foreach (var m in metrics)
         {
             if (!IsFinite(m.ValueA) || !IsFinite(m.ValueB)
-                || !IsFinite(m.RelativeMargin) || m.RelativeMargin <= 0)
+                || !IsFinite(m.RelativeMargin) || m.RelativeMargin <= 0 || m.RelativeMargin >= 1)
             {
                 unknown++; // 미측정·무효 차원 — 우위 판정에서 제외 (PRD §10.1 누락 모달은 미측정)
                 continue;
             }
+            valid++;
 
             var reference = Math.Max(Math.Abs(m.ValueA), Math.Abs(m.ValueB));
             var threshold = reference * m.RelativeMargin;
@@ -57,13 +56,21 @@ public static class QualityComparator
             // margin 이내 차이는 어느 쪽 우위도 아니다
         }
 
-        var verdict = betterA switch
+        // GA-007 — 필수 항목 누락도 Unknown 차원이다(대리 지표만으로 실질 품질 확정 금지).
+        // 이름 매칭은 완전 일치 또는 접두어(resolution_px→resolution, bitrate_bps→bitrate).
+        var names = metrics.Select(m => m.Name).ToList();
+        bool Covers(string required) => names.Any(n =>
+            n.Equals(required, StringComparison.OrdinalIgnoreCase)
+            || n.StartsWith(required, StringComparison.OrdinalIgnoreCase));
+        unknown += RequiredDimensions.Count(r => !Covers(r));
+
+        var verdict = (betterA, betterB) switch
         {
-            _ when unknown == metrics.Count => QualityVerdict.Unknown, // 전 차원 미측정/무효
-            _ when betterA > 0 && betterB == 0 => QualityVerdict.SuperiorA,
-            _ when betterB > 0 && betterA == 0 => QualityVerdict.SuperiorB,
-            _ when betterA > 0 && betterB > 0 => QualityVerdict.ParetoEqual, // 트레이드오프
-            _ => QualityVerdict.Tie,
+            (0, 0) when valid == 0 => QualityVerdict.Unknown, // 유효 차원 없음 — 판정 근거 없음
+            (_, 0) when betterA > 0 => QualityVerdict.SuperiorA,
+            (0, _) when betterB > 0 => QualityVerdict.SuperiorB,
+            (_, _) when betterA > 0 && betterB > 0 => QualityVerdict.ParetoEqual, // 트레이드오프
+            _ => QualityVerdict.Tie, // 유효 차원 존재, 모두 margin 이내
         };
         return new QualityComparison(verdict, betterA, betterB, unknown);
     }
@@ -88,6 +95,13 @@ public static class UpscaleAssessor
     /// </summary>
     public static UpscaleVerdict Assess(double normalizedDetailLow, double normalizedDetailHigh, double margin = 0.10)
     {
+        // GA-007 — NaN·Infinity·음수 입력과 비정상 margin은 판정 불가(Unknown)로 거부한다.
+        if (!IsFinite(normalizedDetailLow) || !IsFinite(normalizedDetailHigh)
+            || normalizedDetailLow < 0 || normalizedDetailHigh < 0
+            || !IsFinite(margin) || margin <= 0 || margin >= 1)
+        {
+            return UpscaleVerdict.Unknown;
+        }
         if (normalizedDetailHigh < normalizedDetailLow * (1 - margin))
         {
             return UpscaleVerdict.Suspected;
@@ -98,4 +112,6 @@ public static class UpscaleAssessor
         }
         return UpscaleVerdict.Unknown; // 낮은 방향 margin 이내 — 애매 구간
     }
+
+    private static bool IsFinite(double v) => !double.IsNaN(v) && !double.IsInfinity(v);
 }

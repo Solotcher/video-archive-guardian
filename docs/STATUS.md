@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: GA-007 (next2.md — 트랙 및 품질 미검증 상태 처리)
-state: IN_PROGRESS (감사 보완 v2 — GA-006 완료)
+active_task: GA-008 (next2.md — 복구 저널 및 실제 크래시 복구 완성)
+state: IN_PROGRESS (감사 보완 v2 — GA-007 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-037 — GA-006 커밋)
-last_completed_task: GA-006 — CoverageVerification VerifiedCoverageRatio 분리(후보≠정밀검증), MultiFilePlanner UniqueObserved 금지 게이트 + VerifiedCoverageRatio<1 → Hold(VERIFICATION_PENDING), Verify durationBUs 필수화(A/B 길이·오프셋 대응 검증 fail closed, B 음수·초과 거부), 세그먼트별 구간 생성(이종 세그먼트 maxGap 연결 금지) — TDD, 테스트 233개 전부 통과
-changed_files: src/Archive.Application/CoverageVerifier.cs, src/Archive.Application/MultiFilePlanner.cs, tests/Unit/Ga006CoverageTests.cs(신규), tests/Unit/Aud006CoverageTests.cs, tests/Unit/CoverageVerifierTests.cs, tests/Unit/MultiFilePlannerTests.cs, tests/Unit/Aud007PlannerTests.cs, docs/audit/AUDIT-002.md, docs/tasks/GA006-Coverage.md, docs/STATUS.md
+checkpoint_commit: (CP-038 — GA-007 커밋)
+last_completed_task: GA-007 — TrackVerifier 전체 목록 정렬(SortStable 폐기·순서 교환 Same), 오디오 증거 트랙별 분리(단일 증거는 1트랙만, 트랙별 목록 오버로드), QualityComparator 필수 항목 스키마(resolution/bitrate/vmaf 누락 → UnknownDimensions, margin (0,1)), UpscaleAssessor 무효 입력 Unknown, 플래너 QUALITY_INCOMPLETE·UPSCALE_SUSPECTED/UNKNOWN 게이트 — TDD, 테스트 241개 전부 통과
+changed_files: src/Archive.Application/CoverageVerifier.cs(TrackVerifier), src/Archive.Application/QualityMetrics.cs, src/Archive.Application/MultiFilePlanner.cs, tests/Unit/Ga007TrackQualityTests.cs(신규), tests/Unit/Aud008QualityTests.cs, tests/Unit/QualityMetricsTests.cs, docs/audit/AUDIT-002.md, docs/tasks/GA007-TrackQuality.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: GA-007 착수 — next2.md §8(트랙·품질 미검증 상태) 확인 후 TDD 재현 테스트 선행
-next_task: GA-007 → GA-008 → GA-009 → GATE A 재검수 제출(작업 중단) — AUD-007 완료(CP-029)
+resume_from_exact_step: GA-008 착수 — next2.md §9(복구 저널·크래시 복구) 확인 후 TDD 재현 테스트 선행
+next_task: GA-008 → GA-009 → GATE A 재검수 제출(작업 중단) — AUD-007 완료(CP-029)
 ```
 
 ## Phase 0 진행 현황

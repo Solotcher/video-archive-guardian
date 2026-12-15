@@ -8,7 +8,8 @@ public sealed record RelationshipEvidence(
     long TotalLengthUs,
     CoverageVerification Coverage,
     TrackComparison? Tracks,
-    QualityComparison? Quality);
+    QualityComparison? Quality,
+    UpscaleVerdict? Upscale = null); // GA-007 — 업스케일 판정 전달(null = 미평가)
 
 public enum PlanDecision { Keep, QuarantineCandidate, Conflict, Hold }
 
@@ -147,6 +148,20 @@ public sealed class MultiFilePlanner
         if (r.Quality is null)
         {
             return (PlanDecision.Hold, "INSUFFICIENT_EVIDENCE");
+        }
+        // GA-007 — 일부 필수 품질 항목이 Unknown이면 Superior/Tie를 보존 결정에 사용하지 않는다.
+        if (r.Quality.UnknownDimensions > 0)
+        {
+            return (PlanDecision.Hold, "QUALITY_INCOMPLETE");
+        }
+        // GA-007 — 업스케일 판정 전달: 의심은 REVIEW(Conflict), 평가했으나 불명이면 Hold.
+        if (r.Upscale == UpscaleVerdict.Suspected)
+        {
+            return (PlanDecision.Conflict, "UPSCALE_SUSPECTED");
+        }
+        if (r.Upscale == UpscaleVerdict.Unknown)
+        {
+            return (PlanDecision.Hold, "UPSCALE_UNKNOWN");
         }
         return r.Quality.Verdict switch
         {

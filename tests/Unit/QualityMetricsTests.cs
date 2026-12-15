@@ -53,7 +53,7 @@ public class QualityMetricsTests
         };
         var result = QualityComparator.Compare(metrics);
         Assert.Equal(QualityVerdict.SuperiorA, result.Verdict); // 측정된 차원으로만 판정
-        Assert.Equal(0, result.UnknownDimensions);              // 미측정 차원은 아예 목록에 없음
+        Assert.Equal(3, result.UnknownDimensions);              // GA-007 - 필수(resolution/bitrate/vmaf) 누락 반영
 
         // 미측정 차원 카운트: 호출자가 미측정 정보를 metric에 담지 않으므로 본 비교기는 측정 차원만 봄 —
         // 차원 누락(예: bitrate 없음)은 UnknownDimensions가 아니라 목록 부재로 표현됨을 문서화.

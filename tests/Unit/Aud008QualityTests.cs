@@ -13,7 +13,7 @@ public class Aud008QualityTests
     {
         var result = QualityComparator.Compare([]);
         Assert.Equal(QualityVerdict.Unknown, result.Verdict); // Tie가 아님 — 판정 근거 없음(fail closed)
-        Assert.Equal(0, result.UnknownDimensions);
+        Assert.Equal(3, result.UnknownDimensions); // GA-007 - 필수 항목(resolution/bitrate/vmaf) 누락 포함
     }
 
     [Fact]
@@ -25,7 +25,7 @@ public class Aud008QualityTests
         };
         var result = QualityComparator.Compare(metrics);
         Assert.Equal(QualityVerdict.Unknown, result.Verdict);
-        Assert.Equal(1, result.UnknownDimensions);
+        Assert.Equal(4, result.UnknownDimensions); // GA-007 - 무효 1 + 필수 3 누락
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public class Aud008QualityTests
         };
         var result = QualityComparator.Compare(metrics);
         Assert.Equal(QualityVerdict.Unknown, result.Verdict);
-        Assert.Equal(1, result.UnknownDimensions);
+        Assert.Equal(3, result.UnknownDimensions); // GA-007 - bitrate_bps는 prefix 매칭으로 충족, 무효 1 + 누락(resolution/vmaf) 2
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public class Aud008QualityTests
             new QualityMetric("bitrate_bps", double.NaN, double.NaN, true, 0.05),
         };
         var result = QualityComparator.Compare(metrics);
-        Assert.Equal(1, result.UnknownDimensions);          // bitrate 미측정
+        Assert.Equal(3, result.UnknownDimensions);          // GA-007 - bitrate 무효 1 + 필수(resolution/vmaf) 누락 2
         Assert.Equal(QualityVerdict.SuperiorA, result.Verdict); // 측정 차원(detail)으로만 판정
     }
 }

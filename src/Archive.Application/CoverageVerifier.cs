@@ -180,7 +180,12 @@ public sealed class TrackVerifier
         {
             audio = TrackPresence.Different;
         }
-        var audioContentVerified = audioContentEvidence == TrackPresence.Same && audio == TrackPresence.Same;
+        // GA-007 — 단일 증거는 오디오 트랙이 정확히 1개일 때만 전체 검증이 된다.
+        // 복수 트랙에서 하나의 불리언/증거로 전체가 검증됐다고 판단하지 않는다.
+        var audioCount = tracksB.Count(t => t.Type == "Audio");
+        var audioContentVerified = audio == TrackPresence.Same
+            && audioContentEvidence == TrackPresence.Same
+            && audioCount == 1;
 
         var hasUnique = video is TrackPresence.OnlyInA or TrackPresence.OnlyInB
             || audio is TrackPresence.OnlyInA or TrackPresence.OnlyInB
@@ -193,10 +198,36 @@ public sealed class TrackVerifier
         return new TrackComparison(video, audio, subtitle, hasUnique, hasUncertain, audioContentVerified);
     }
 
+    /// <summary>
+    /// GA-007 — 트랙별 오디오 내용 증거: B 오디오 트랙 수와 일치하는 증거 목록으로만 전체 검증을 인정한다.
+    /// 하나라도 Different면 Different 격상, 전체 Same일 때만 AudioContentVerified=true.
+    /// </summary>
+    public TrackComparison VerifyTracks(
+        IReadOnlyList<TrackInfo> tracksA,
+        IReadOnlyList<TrackInfo> tracksB,
+        IReadOnlyList<TrackPresence> audioContentEvidencePerTrack)
+    {
+        var bAudioCount = tracksB.Count(t => t.Type == "Audio");
+        // 증거 수가 B 오디오 트랙 수와 일치할 때만 전체 커버로 인정한다(불일치면 메타만으로 판정 — 미검증).
+        var fullyCovered = audioContentEvidencePerTrack.Count == bAudioCount && bAudioCount > 0;
+        var aggregate = fullyCovered && audioContentEvidencePerTrack.Contains(TrackPresence.Different)
+            ? TrackPresence.Different
+            : fullyCovered ? TrackPresence.Same : (TrackPresence?)null;
+        var result = VerifyTracks(tracksA, tracksB, aggregate);
+        if (fullyCovered)
+        {
+            // 트랙별 증거가 전체를 커버하므로 단일 증거 규칙(audioCount==1)과 무관하게 전체 검증 성립
+            result = result with { AudioContentVerified = result.Audio == TrackPresence.Same };
+        }
+        return result;
+    }
+
     private static TrackPresence Compare(IReadOnlyList<TrackInfo> a, IReadOnlyList<TrackInfo> b, string type)
     {
-        var inA = a.Where(t => t.Type == type).ToList();
-        var inB = b.Where(t => t.Type == type).ToList();
+        // GA-007 — 언어·코덱 정렬은 각 목록 전체를 대상으로 수행한다(비교 쌍 교환 방식 폐지).
+        // 트랙 순서가 바뀌어도 동일 구성이면 Same이다. 미확인 속성(null)과 트랙 없음은 구분된다.
+        var inA = a.Where(t => t.Type == type).OrderBy(TrackKey).ToList();
+        var inB = b.Where(t => t.Type == type).OrderBy(TrackKey).ToList();
 
         if (inA.Count == 0 && inB.Count == 0)
         {
@@ -218,7 +249,7 @@ public sealed class TrackVerifier
         bool anyUnknown = false;
         for (int i = 0; i < inA.Count; i++)
         {
-            var (x, y) = SortStable(inA[i], inB[i]);
+            var (x, y) = (inA[i], inB[i]);
             if ((x.Codec != null && y.Codec != null && x.Codec != y.Codec)
                 || (x.Channels != null && y.Channels != null && x.Channels != y.Channels)
                 || (x.Language != null && y.Language != null && x.Language != y.Language))
@@ -233,15 +264,6 @@ public sealed class TrackVerifier
         return anyUnknown ? TrackPresence.Unknown : TrackPresence.Same;
     }
 
-    /// <summary>AUD-007 — 다중 오디오/자막 트랙 대응: 언어 우선, 다음 코덱 기준으로 안정 정렬한다.</summary>
-    private static (TrackInfo A, TrackInfo B) SortStable(TrackInfo a, TrackInfo b)
-    {
-        var aKey = (a.Language ?? "", a.Codec ?? "", a.Channels ?? -1);
-        var bKey = (b.Language ?? "", b.Codec ?? "", b.Channels ?? -1);
-        var cmp = Comparer<(string, string, int)>.Create((x, y) =>
-            string.CompareOrdinal(x.Item1, y.Item1) is var lang && lang != 0 ? lang
-            : string.CompareOrdinal(x.Item2, y.Item2) is var codec && codec != 0 ? codec
-            : x.Item3.CompareTo(y.Item3));
-        return cmp.Compare(aKey, bKey) <= 0 ? (a, b) : (b, a);
-    }
+    private static (string Lang, string Codec, int Channels) TrackKey(TrackInfo t) =>
+        (t.Language ?? "", t.Codec ?? "", t.Channels ?? -1);
 }
