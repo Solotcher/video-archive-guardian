@@ -11,4 +11,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <!-- P1-000 — 테스트 어셈블리에서만 파일 변경 잠금 해제(internal SetUnlocked) 가능 -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unit" />
+  </ItemGroup>
+
 </Project>

@@ -31,6 +31,7 @@ public sealed class CrossVolumeCopier
 
     public CopyOutcome CopyToVolume(string planId, string versionId, string destinationRoot, CancellationToken ct = default)
     {
+        FileMutationGate.RequireAllowed(nameof(CopyToVolume)); // P1-000 — 읽기 전용 잠금
         // GA-003 — 목적지 디렉터리 생성도 모든 게이트 통과 후로 지연(미승인 상태 파일시스템 변경 금지).
         // ---- AUD-003 게이트: 승인·항목·digest·중복·protected·기대 해시 (SafeExecutor와 동일) ----
         var storedDigest = _gate.RequireApproved(planId);

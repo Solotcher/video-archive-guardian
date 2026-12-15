@@ -257,6 +257,7 @@ public sealed class Recovery
     /// </summary>
     public string Restore(string quarantineId)
     {
+        FileMutationGate.RequireAllowed(nameof(Restore)); // P1-000 — 읽기 전용 잠금
         var record = GetQuarantine(quarantineId)
             ?? throw new InvalidOperationException($"알 수 없는 quarantine_id: {quarantineId}");
         var (sourcePath, destPath, expectedHash, state, originalOpId) = record;

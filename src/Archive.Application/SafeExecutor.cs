@@ -36,6 +36,7 @@ public sealed class SafeExecutor
 
     public QuarantineOutcome ExecuteQuarantine(string planId, string versionId, string quarantineRoot, CancellationToken ct = default)
     {
+        FileMutationGate.RequireAllowed(nameof(ExecuteQuarantine)); // P1-000 — 읽기 전용 잠금
         // GA-003 — 격이 디렉터리 생성은 모든 게이트 통과 후로 지연(미승인 상태에서 파일시스템 변경 금지).
         // ---- AUD-003 게이트: 승인·항목·digest·중복·protected·기대 해시 ----
         var storedDigest = _gate.RequireApproved(planId);
