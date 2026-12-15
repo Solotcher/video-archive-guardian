@@ -1,17 +1,19 @@
 # Video Archive Guardian — 작업 상태 (STATUS)
 
 > 이 파일은 세션 재개의 단일 진실 원천이다. 매 작업 완료 시 갱신한다. (PRD §20.4 템플릿)
+> 원격 저장소: GitHub `video-archive-guardian` (Public) — 주소는 최종 보고 및 `git remote -v`로 확인.
+> 주의: 커밋 해시는 공개 전 히스토리 익명화(filter-branch)로 일부 갱신됨 — TASK-003 이후 커밋 해시는 이전 보고와 다르다.
 
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: T011 (PRD — SQLite schema, jobs, backup/migrations)
-state: IN_PROGRESS
+active_task: T011 (PRD — SQLite schema, jobs, backup/migrations) — Phase 1 승인 대기 상태에서 보류
+state: 공개 완료 (GitHub Public 저장소 푸시 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: CP-008 (T010 Domain 골격 커밋)
-last_completed_task: T010 — .NET 10 SDK(10.0.405) 설치, sln + src/Archive.Domain(Interval·IntervalSet·FileIdentity·VerifiedStatus·ReasonCode) + 단위 테스트 15개 전부 통과
-changed_files: VAG.sln, src/Archive.Domain/*, tests/Unit/*, docs/tasks/T010-Domain.md, third_party/DEPENDENCIES.md, docs/STATUS.md
+checkpoint_commit: (최신 체크포인트 = 공개 준비 커밋)
+last_completed_task: 공개 준비 — PRD↔조사 최종 대조(final-reconciliation.md), README/THIRD_PARTY_NOTICES, 절대 경로 히스토리 익명화(filter-branch, 잔존 0), GitHub video-archive-guardian Public 저장소 푸시
+changed_files: README.md, THIRD_PARTY_NOTICES.md, docs/research/final-reconciliation.md, docs/STATUS.md, third_party/DEPENDENCIES.md, benchmarks/results/*
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -21,15 +23,15 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: T011 — SQLite schema·jobs·backup/migrations (T010 골격 위). 구현 승인 상태이므로 순차 진행, 각 TASK 완료 시 커밋
-next_task: T011 → T012 (Scanner/roots/physical volume mapping)
+resume_from_exact_step: **Phase 1 구현 승인 대기** — 승인 시 T011(SQLite schema·jobs)부터, 모듈별 커밋·체크포인트 방식 유지
+next_task: (사용자 승인 대기) → T011 → T012 (Scanner)
 ```
 
 ## Phase 0 진행 현황
 
 | 작업 | 내용 | 상태 |
 |---|---|---|
-| TASK-000 | 저장소 초기화·문서 구조·PRD 등록·위험 register·의존성 후보표 | 완료 |
+| TASK-000 | 저장소 초기화·문서 구조·PRD 등록·위험 register·의존성 후보표 | 완료 (커밋 64bbe9e) |
 | TASK-001 | PRD 분석: 요구사항·불변조건·Phase 0 검증 항목 매핑 | 완료 |
 | TASK-002 | 오픈소스 검증: VDF/Czkawka/Similario/PDQ/Chromaprint 릴리스·라이선스·재사용 | 완료 |
 | TASK-003 | FFmpeg CPU vs RX 7600 D3D11VA 디코딩 경로 검증 | 완료 (합성 데이터 실측) |
