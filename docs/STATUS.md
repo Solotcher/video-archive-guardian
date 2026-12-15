@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: T042 (PRD — candidate indexes)
-state: IN_PROGRESS (Phase 1 — T041 완료)
+active_task: T050 (PRD — temporal alignment/piecewise)
+state: IN_PROGRESS (Phase 1 — T042 완료, TDD)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-016 — T041 Fingerprints 커밋)
-last_completed_task: T041 — fpcalc v1.6.2 확정(SHA-256), AudioFingerprinter(-length 명시, FINGERPRINT 파싱, 캐시), VisualFingerprinter(16×16 DCT pHash 64비트, 해밍, 캐시), Chromaprint 최소 분석 창 실측(-length 2 → Empty fingerprint 오류), 테스트 85개 전부 통과(실패 0)
-changed_files: src/Archive.Application/AudioFingerprinter.cs, src/Archive.Application/VisualFingerprinter.cs, src/Archive.Application/MediaWorker.cs(Run internal), tests/Unit/FingerprintTests.cs, third_party/DEPENDENCIES.md, .gitignore, docs/tasks/T041-Fingerprints.md, docs/STATUS.md
+checkpoint_commit: (CP-017 — T042 CandidateIndex 커밋)
+last_completed_task: T042 — CandidateIndex(밴드 LSH 8×8, top-K, hot key overflow 기록, 증분) — TDD(sequential-thinking 설계→RED 6/6→GREEN), brute baseline 대비 recall≥0.6 실측, 테스트 91개 전부 통과(실패 0)
+changed_files: src/Archive.Application/CandidateIndex.cs, tests/Unit/CandidateIndexTests.cs, docs/tasks/T042-CandidateIndex.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: T042 착수 — candidate indexes (versioned index, bounded memory, top-K/overflow, recall vs brute baseline — PRD §7.3·M09). PDQ C++ 어댑터는 별도 후속 TASK
-next_task: T042 → T050 (temporal alignment/piecewise)
+resume_from_exact_step: T050 착수 — temporal alignment/piecewise (offset 히스토그램 투표→RANSAC tB=a·tA+b→piecewise 구간, trim/split/repeat/drift fixtures — PRD §8.1·M10)
+next_task: T050 → T051 (coverage/track verification)
 ```
 
 ## Phase 0 진행 현황
