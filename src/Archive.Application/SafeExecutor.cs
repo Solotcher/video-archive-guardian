@@ -21,8 +21,11 @@ public sealed record QuarantineOutcome(
 /// </summary>
 public sealed class SafeExecutor
 {
-    /// <summary>RGA-001/006 - 실행 경계 관찰 훅(테스트 전용, internal). keeper 검증 완료 직후 호출.</summary>
+    /// <summary>RGA-001/006 — 실행 경계 관찰 훅(테스트 전용, internal). keeper 검증 완료 직후 호출.</summary>
     internal Action? OnKeeperVerifiedForTest;
+
+    /// <summary>RGA-002 — 소스 잠금 핸들 오픈·해시 검증 직후 훅(테스트 전용: 오픈 후 경로 교체 재현).</summary>
+    internal Action? OnSourceOpenedForTest;
     private readonly Database _db;
     private readonly PlanGate _gate;
     private readonly VolumeGate _volumeGate;
@@ -131,11 +134,20 @@ public sealed class SafeExecutor
             {
                 throw new InvalidDataException("source 해시 불일치 — 변경된 파일은 격리하지 않는다");
             }
-            // GA-002 — 열린 핸들 파일 객체 신원과 DB 기록 대조
-            var sourceFsId = ExactHasher.GetFsFileId(sourcePath);
-            if (sourceFsId is not null && sourceFsId != expectedFsFileId)
+            // RGA-002 - **열린 핸들**의 FILE_ID_INFO로 원본 객체 신원을 검증한다(경로 재오픈 아님).
+            // 조회 실패는 통과로 처리하지 않는다(fail closed).
+            var handleFsId = ExactHasher.GetFsFileIdFromHandle(sourceHandle!.SafeFileHandle)
+                ?? throw new InvalidDataException("source 파일 신원을 확인할 수 없습니다 - fail closed(RGA-002)");
+            if (expectedFsFileId is not null && handleFsId != expectedFsFileId)
             {
-                throw new InvalidDataException("source 파일 신원 불일치 — 경로 교체 감지(GA-002)");
+                throw new InvalidDataException("source 핸들 신원이 DB 기록과 불일치 - fail closed(RGA-002)");
+            }
+            OnSourceOpenedForTest?.Invoke();
+            // RGA-002 - 원본 경로가 열린 파일 객체와 동일한지 확인(오픈 후 경로 교체 감지 - 이동 전 거부)
+            var pathFsId = ExactHasher.GetFsFileId(sourcePath);
+            if (pathFsId is not null && pathFsId != handleFsId)
+            {
+                throw new InvalidDataException("source 경로가 검증한 파일 객체와 다릅니다 - 경로 교체 감지(RGA-002)");
             }
             SetPhase(opId, "VERIFIED_SOURCE_KEEPERS");
 

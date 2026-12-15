@@ -101,4 +101,91 @@ internal static class NativeFileId
             return result;
         }
     }
+
+    /// <summary>
+    /// RGA-002 — **열린 핸들**에서 FILE_ID_INFO를 조회한다. 경로를 다시 여는 방식과 달리
+    /// 실제로 읽고 있는 파일 객체의 신원을 반환한다. 핸들이 닫혔거나 조회 실패면 null —
+    /// 호출자는 null을 검증 통과로 처리하지 않는다(fail closed).
+    /// </summary>
+    public static (ulong VolumeSerial, ulong Low, ulong High)? GetIdFromHandle(SafeFileHandle handle)
+    {
+        if (handle.IsInvalid || handle.IsClosed)
+        {
+            return null;
+        }
+        if (!GetFileInformationByHandleEx(handle, FileIdInfoClass, out var info,
+                (uint)Marshal.SizeOf<FILE_ID_INFO>()))
+        {
+            return null;
+        }
+        return (info.VolumeSerialNumber, info.FileId.Low, info.FileId.High);
+    }
+
+    /// <summary>RGA-002 — DELETE 접근이 포함된 핸들 획득(핸들 기반 rename PoC용).</summary>
+    public static SafeFileHandle OpenWithDeleteAccess(string path)
+    {
+        const uint GenericRead = 0x80000000;
+        const uint Delete = 0x00010000;
+        var handle = CreateFileW(
+            path, GenericRead | Delete,
+            (uint)FileShare.Read,
+            IntPtr.Zero, 3 /* OPEN_EXISTING */, FileFlagBackupSemantics, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            throw new IOException($"DELETE 접근 핸들 획득 실패: {path}");
+        }
+        return handle;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FILE_RENAME_INFO
+    {
+        public bool ReplaceIfExists;
+        public IntPtr RootDirectory;
+        public uint FileNameLength;
+        public char FileName; // 가변 길이 첫 문자
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetFileInformationByHandle(
+        SafeFileHandle hFile, int FileInformationClass, IntPtr lpFileInformation, uint dwBufferSize);
+
+    private const int FileRenameInfoClass = 3;
+
+    /// <summary>
+    /// RGA-002 — 핸들 기반 rename PoC(SetFileInformationByHandle, FileRenameInfo).
+    /// 경로 기반 File.Move와 달리 **열린 파일 객체 자체**를 대상으로 이동한다. 성공 여부를 반환.
+    /// </summary>
+    public static bool RenameByHandle(SafeFileHandle handle, string newPath)
+    {
+        if (handle.IsInvalid || handle.IsClosed)
+        {
+            return false;
+        }
+        var newName = Path.GetFullPath(newPath);
+        var nameChars = newName.ToCharArray();
+        // FileName 필드의 실제 오프셋(정렬 패딩 포함) 이후에 가변 이름을 붙인다.
+        var fixedSize = (int)Marshal.OffsetOf<FILE_RENAME_INFO>(nameof(FILE_RENAME_INFO.FileName));
+        var bufferSize = fixedSize + nameChars.Length * 2;
+        var buffer = Marshal.AllocHGlobal(bufferSize);
+        try
+        {
+            Marshal.StructureToPtr(new FILE_RENAME_INFO
+            {
+                ReplaceIfExists = false,
+                RootDirectory = IntPtr.Zero,
+                FileNameLength = (uint)(nameChars.Length * 2),
+                FileName = '\0',
+            }, buffer, false);
+            for (int i = 0; i < nameChars.Length; i++)
+            {
+                Marshal.WriteInt16(buffer, fixedSize + i * 2, nameChars[i]);
+            }
+            return SetFileInformationByHandle(handle, FileRenameInfoClass, buffer, (uint)bufferSize);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
 }
