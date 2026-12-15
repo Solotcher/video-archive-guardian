@@ -5,13 +5,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: TASK-005
+active_task: TASK-006
 state: IN_PROGRESS
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-004는 TASK-004 커밋과 동일)
-last_completed_task: TASK-004 (지문·부분 중복·인덱싱 타당성 검토 — PRD 규모 계산 검산 일치)
-changed_files: docs/research/fingerprint-indexing.md, docs/research/dependency-candidates.md, docs/tasks/TASK-004.md, docs/STATUS.md
+checkpoint_commit: (CP-005는 TASK-005 커밋과 동일)
+last_completed_task: TASK-005 (ADR 5건 작성 — 제안 상태, 사용자 승인 대기)
+changed_files: docs/adr/ADR-0001~0005, docs/tasks/TASK-005.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -21,8 +21,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: docs/research/risk-register.md 참조 (R-01~R-10 초기 등록)
-resume_from_exact_step: TASK-005 — ADR 작성(docs/adr/): ADR-0001 재사용 전략, ADR-0002 언어·GUI, ADR-0003 지문·시간 정렬, ADR-0004 인덱스·저장, ADR-0005 FFmpeg 빌드·배포 라이선스
-next_task: TASK-005 → 완료 후 TASK-006 (Phase 0 종합 보고서 + 사용자 승인 요청)
+resume_from_exact_step: TASK-006 — Phase 0 종합 보고서(docs/research/phase0-report.md) 작성 후 STATUS·CP-006 최종 갱신, 사용자 승인 요청
+next_task: 사용자 승인 대기 (승인 전 Phase 1 구현 착수 금지)
 ```
 
 ## Phase 0 진행 현황
@@ -34,8 +34,8 @@ next_task: TASK-005 → 완료 후 TASK-006 (Phase 0 종합 보고서 + 사용�
 | TASK-002 | 오픈소스 검증: VDF/Czkawka/Similario/PDQ/Chromaprint 릴리스·라이선스·재사용 | 완료 |
 | TASK-003 | FFmpeg CPU vs RX 7600 D3D11VA 디코딩 경로 검증 | 완료 (합성 데이터 실측) |
 | TASK-004 | 지문·부분 중복·대용량 인덱싱 타당성 검토 | 완료 |
-| TASK-005 | ADR 작성 (재사용·언어/GUI·지문·인덱스·배포·라이선스) | 대기 |
-| TASK-006 | Phase 0 종합 보고서 + 사용자 승인 요청 | 대기 |
+| TASK-005 | ADR 작성 (재사용·언어/GUI·지문·인덱스·배포·라이선스) | 완료 (제안 상태, 승인 대기) |
+| TASK-006 | Phase 0 종합 보고서 + 사용자 승인 요청 | 진행 중 |
 
 ## 안전 제약 (모든 작업에 적용)
 
