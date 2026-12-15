@@ -72,6 +72,17 @@ public sealed class Database : IDisposable
             }
         }
 
+        // GA-008 — 복구 operation과 원본 격이 operation의 명시적 연결
+        using (var col2 = _connection.CreateCommand())
+        {
+            col2.Transaction = tx;
+            col2.CommandText = "SELECT COUNT(*) FROM pragma_table_info('operations') WHERE name = 'related_op_id';";
+            if ((long)(col2.ExecuteScalar() ?? 0L) == 0)
+            {
+                Exec(_connection, "ALTER TABLE operations ADD COLUMN related_op_id TEXT;", tx);
+            }
+        }
+
         // GA-003 — 실행 예약 원자화: 동일 plan_item에 대한 operation 이중 생성을 DB 차원에서 차단
         Exec(_connection, """
             CREATE UNIQUE INDEX IF NOT EXISTS ux_operations_item

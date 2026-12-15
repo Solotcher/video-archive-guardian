@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: GA-008 (next2.md — 복구 저널 및 실제 크래시 복구 완성)
-state: IN_PROGRESS (감사 보완 v2 — GA-007 완료)
+active_task: GA-009 (next2.md — 회귀·정리)
+state: IN_PROGRESS (감사 보완 v2 — GA-008 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-038 — GA-007 커밋)
-last_completed_task: GA-007 — TrackVerifier 전체 목록 정렬(SortStable 폐기·순서 교환 Same), 오디오 증거 트랙별 분리(단일 증거는 1트랙만, 트랙별 목록 오버로드), QualityComparator 필수 항목 스키마(resolution/bitrate/vmaf 누락 → UnknownDimensions, margin (0,1)), UpscaleAssessor 무효 입력 Unknown, 플래너 QUALITY_INCOMPLETE·UPSCALE_SUSPECTED/UNKNOWN 게이트 — TDD, 테스트 241개 전부 통과
-changed_files: src/Archive.Application/CoverageVerifier.cs(TrackVerifier), src/Archive.Application/QualityMetrics.cs, src/Archive.Application/MultiFilePlanner.cs, tests/Unit/Ga007TrackQualityTests.cs(신규), tests/Unit/Aud008QualityTests.cs, tests/Unit/QualityMetricsTests.cs, docs/audit/AUDIT-002.md, docs/tasks/GA007-TrackQuality.md, docs/STATUS.md
+checkpoint_commit: (CP-039 — GA-008 커밋)
+last_completed_task: GA-008 — 복구 저널 최종 목적지 확정 후 작성, related_op_id 연결(마이그레이션), 복구 전 신원·해시 검증, 동일볼륨 rename/교차볼륨 검증복사 분기, 복구 후 해시 재검증, 동일 트랜잭션 상태 확정, 원자적 예약(동시 실행 이동 1회 실측), RESTORED·RESTORE_* 재처리 금지, 재호출 해시·신원 확인, 불일치 자동 발견, 크래시 재개 — TDD RED 6/7, 테스트 248개 전부 통과(3회 연속)
+changed_files: src/Archive.Application/Recovery.cs, src/Archive.Storage/Database.cs(related_op_id 마이그레이션), tests/Unit/Ga008RecoveryTests.cs(신규), docs/audit/AUDIT-002.md, docs/tasks/GA008-Recovery.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: GA-008 착수 — next2.md §9(복구 저널·크래시 복구) 확인 후 TDD 재현 테스트 선행
-next_task: GA-008 → GA-009 → GATE A 재검수 제출(작업 중단) — AUD-007 완료(CP-029)
+resume_from_exact_step: GA-009 착수 — next2.md §10(회귀·정리) 확인, 전체 회귀 + 정리 후 GATE A 재검수 제출
+next_task: GA-009 → GATE A 재검수 제출(작업 중단 — 사용자·독립 감사자 검토 전 AUD-010~018/P1 금지) — AUD-007 완료(CP-029)
 ```
 
 ## Phase 0 진행 현황

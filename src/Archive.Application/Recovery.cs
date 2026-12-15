@@ -28,19 +28,21 @@ public sealed class Recovery
     public Recovery(Database db) => _db = db;
 
     /// <summary>
-    /// AUD-009 — 복구에도 사전 저널을 기록한다: operations에 'rop-' op(phase=RESTORE_PREPARED)를
-    /// 먼저 기록하고 이동 후 원본 격이 저널 phase를 RESTORED로 갱신한다. 멱등 재개 지원.
+    /// GA-008 — 복구 저널: 최종 목적지 확정 후 작성하며 원본 격이 op를 related_op_id로 명시 연결하고,
+    /// 복구 원천의 파일 신원(fs_file_id)을 expected_id에 기록해 재호출 검증에 사용한다.
     /// </summary>
-    private void InsertRestoreJournal(string restoreOpId, string originalOpId, string sourcePath, string destPath, string expectedHash)
+    private void InsertRestoreJournal(string restoreOpId, string originalOpId, string sourcePath, string destPath, string expectedHash, string? fsFileId)
     {
         using var cmd = _db.Connection.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO operations(op_id, source_path, dest_path, expected_hash, phase)
-            VALUES ($op, $src, $dst, $h, 'RESTORE_PREPARED');
+            INSERT INTO operations(op_id, related_op_id, source_path, dest_path, expected_id, expected_hash, phase)
+            VALUES ($op, $rel, $src, $dst, $fid, $h, 'RESTORE_PREPARED');
             """;
         cmd.Parameters.AddWithValue("$op", restoreOpId);
+        cmd.Parameters.AddWithValue("$rel", originalOpId);
         cmd.Parameters.AddWithValue("$src", sourcePath); // 복구 원천(격이 위치)
-        cmd.Parameters.AddWithValue("$dst", destPath);   // 복구 목적지(원래 경로)
+        cmd.Parameters.AddWithValue("$dst", destPath);   // 복구 목적지(확정된 최종 경로)
+        cmd.Parameters.AddWithValue("$fid", (object?)fsFileId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$h", expectedHash);
         cmd.ExecuteNonQuery();
     }
@@ -48,12 +50,119 @@ public sealed class Recovery
     public List<ReconcileResult> ReconcileAll(CancellationToken ct = default)
     {
         var results = new List<ReconcileResult>();
+
+        // GA-008 — 정상 종료된 복구 작업의 상태 불일치(COMMITTED↔quarantine)를 자동 발견·수정한다.
+        FixRestoredInconsistencies();
+
+        // GA-008 — 크래시로 중단된 복구 작업(RESTORE_PREPARED/VERIFY + RESTORING)을 재개 판정한다.
+        results.AddRange(ReconcileInterruptedRestores(ct));
+
         foreach (var op in PendingOperations())
         {
             ct.ThrowIfCancellationRequested();
             results.Add(Reconcile(op));
         }
         return results;
+    }
+
+    /// <summary>GA-008 — 원본 op는 RESTORED인데 quarantine이 다른 상태인 불일치를 자동 수정한다.
+    /// 저널 없이 예약만 남은 크래시(RESTORING, 복구 저널 부재)도 예약 해제한다.</summary>
+    private void FixRestoredInconsistencies()
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            UPDATE quarantine SET state = 'RESTORED', restored_path = (
+                SELECT o.dest_path FROM operations o WHERE o.related_op_id = quarantine.op_id
+                ORDER BY o.rowid DESC LIMIT 1)
+            WHERE state != 'RESTORED'
+              AND op_id IN (SELECT op_id FROM operations WHERE phase = 'RESTORED');
+            """;
+        cmd.ExecuteNonQuery();
+
+        // 예약(RESTORING)만 남고 복구 저널이 없는 크래시 — 이동이 시작되지 않았으므로 예약을 해제한다.
+        using var rel = _db.Connection.CreateCommand();
+        rel.CommandText = """
+            UPDATE quarantine SET state = 'COMMITTED'
+            WHERE state = 'RESTORING'
+              AND op_id NOT IN (SELECT o.related_op_id FROM operations o
+                                WHERE o.phase IN ('RESTORE_PREPARED', 'RESTORE_VERIFY')
+                                AND o.related_op_id IS NOT NULL);
+            """;
+        rel.ExecuteNonQuery();
+    }
+
+    /// <summary>GA-008 — 크래시로 중단된 복구(예약 RESTORING + 저널 RESTORE_PREPARED/VERIFY)를 판정한다.</summary>
+    private List<ReconcileResult> ReconcileInterruptedRestores(CancellationToken ct)
+    {
+        var results = new List<ReconcileResult>();
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT o.op_id, o.source_path, o.dest_path, o.expected_hash, o.phase, o.related_op_id
+            FROM operations o
+            JOIN quarantine q ON q.op_id = o.related_op_id
+            WHERE o.phase IN ('RESTORE_PREPARED', 'RESTORE_VERIFY') AND q.state = 'RESTORING'
+            ORDER BY o.rowid;
+            """;
+        using var r = cmd.ExecuteReader();
+        var interrupted = new List<(string OpId, string QuarantineSrc, string Target, string Hash, string Phase, string OriginalOpId)>();
+        while (r.Read())
+        {
+            interrupted.Add((r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5)));
+        }
+        r.Close();
+
+        foreach (var (opId, quarantineSrc, target, hash, phase, originalOpId) in interrupted)
+        {
+            ct.ThrowIfCancellationRequested();
+            var quarantineDestExists = File.Exists(quarantineSrc);
+            var targetExists = File.Exists(target);
+            // partial 파일은 복사 중단의 흔적 — 최종 목적지 판정과 구분한다(GA-008 §12).
+            if (targetExists && TryHash(target) == hash)
+            {
+                // 이동/복사는 완료, 상태 확정만 누락 → 완료로 정규화
+                FinalizeRestore(opId, originalOpId, target);
+                results.Add(new ReconcileResult(opId, ReconcileVerdict.Committed, "RESTORED", quarantineSrc, target));
+            }
+            else if (quarantineDestExists)
+            {
+                // 이동 전 중단 — 예약을 해제해 재복구 가능 상태로 되돌린다
+                SetPhase(opId, "RESTORE_ABORTED");
+                using var rel = _db.Connection.CreateCommand();
+                rel.CommandText = "UPDATE quarantine SET state = 'COMMITTED' WHERE op_id = $id AND state = 'RESTORING';";
+                rel.Parameters.AddWithValue("$id", originalOpId);
+                rel.ExecuteNonQuery();
+                results.Add(new ReconcileResult(opId, ReconcileVerdict.RetryableRename, "RESTORE_ABORTED", quarantineSrc, target));
+            }
+            else
+            {
+                SetPhase(opId, "RESTORE_FAILED");
+                SetQuarantineState(originalOpId, "RECOVERY_REQUIRED", "복구 중단: 격이 원본과 대상 모두 소실");
+                results.Add(new ReconcileResult(opId, ReconcileVerdict.RecoveryRequired, "RESTORE_FAILED", quarantineSrc, target));
+            }
+        }
+        return results;
+    }
+
+    private void FinalizeRestore(string restoreOpId, string originalOpId, string target)
+    {
+        using var tx = _db.Connection.BeginTransaction();
+        using (var op = _db.Connection.CreateCommand())
+        {
+            op.Transaction = tx;
+            op.CommandText = "UPDATE operations SET phase = 'RESTORED' WHERE op_id IN ($orig, $rop);";
+            op.Parameters.AddWithValue("$orig", originalOpId);
+            op.Parameters.AddWithValue("$rop", restoreOpId);
+            op.ExecuteNonQuery();
+        }
+        using (var q = _db.Connection.CreateCommand())
+        {
+            q.Transaction = tx;
+            q.CommandText = "UPDATE quarantine SET state = 'RESTORED', restored_path = $rp WHERE op_id = $id;";
+            q.Parameters.AddWithValue("$rp", target);
+            q.Parameters.AddWithValue("$id", originalOpId);
+            q.ExecuteNonQuery();
+        }
+        tx.Commit();
     }
 
     private ReconcileResult Reconcile(PendingOp op)
@@ -78,6 +187,12 @@ public sealed class Recovery
                 {
                     verdict = SetRecovery(op, reason: "dest 해시 불일치");
                 }
+            }
+            else if (sourceExists)
+            {
+                // GA-008 — 원본만 존재: 복사가 수행되지 않은 것(또는 partial만 존재) — 재시도 가능.
+                // partial 파일은 최종 목적지가 아니므로 존재 판정에서 제외한다.
+                verdict = NormalizeRetryable(op);
             }
             else
             {
@@ -136,7 +251,8 @@ public sealed class Recovery
     }
 
     /// <summary>
-    /// 격이된 파일을 원래 경로로 복구한다 (PRD §14.4 — AUD-009: 사전 저널·해시 재검증·멱등 재개).
+    /// 격이된 파일을 원래 경로로 복구한다 (PRD §14.4 — GA-008: 최종 목적지 확정 후 저널·
+    /// 원자적 예약·전후 해시·신원 검증·단일 트랜잭션 상태 확정·교차 볼륨 검증 복사).
     /// overwrite 금지, 충돌 시 다른 이름.
     /// </summary>
     public string Restore(string quarantineId)
@@ -145,25 +261,36 @@ public sealed class Recovery
             ?? throw new InvalidOperationException($"알 수 없는 quarantine_id: {quarantineId}");
         var (sourcePath, destPath, expectedHash, state, originalOpId) = record;
 
-        // AUD-009 — 멱등 재개: 이미 복구 완료 상태면 현재 위치를 검증해 반환한다(오류 아님).
+        // AUD-009/GA-008 — 멱등 재개: 복구 완료 상태면 존재 여부뿐 아니라 기대 해시·신원을 확인한다.
         if (state == "RESTORED")
         {
             var restored = GetRestoredPath(quarantineId);
-            if (restored is not null && File.Exists(restored))
+            if (restored is null || !File.Exists(restored))
             {
-                return restored;
+                throw new InvalidOperationException(
+                    $"복구 완료 기록이 있으나 파일이 소실되었습니다: {restored ?? "(기록 없음)"} — fail closed");
             }
-            throw new InvalidOperationException(
-                $"복구 완료 기록이 있으나 파일이 소실되었습니다: {restored ?? "(기록 없음)"} — fail closed");
+            var restoredHash = TryHash(restored);
+            if (restoredHash != expectedHash)
+            {
+                throw new InvalidDataException($"복구 완료 파일의 해시가 기대와 다릅니다 — fail closed: {restored}");
+            }
+            var expectedFsId = GetRestoreJournalFsId(originalOpId);
+            var actualFsId = ExactHasher.GetFsFileId(restored);
+            if (expectedFsId is not null && actualFsId is not null && actualFsId != expectedFsId)
+            {
+                throw new InvalidDataException($"복구 완료 파일의 신원이 기대와 다릅니다 — fail closed: {restored}");
+            }
+            return restored;
+        }
+        if (state == "RESTORING")
+        {
+            throw new InvalidOperationException("복구가 이미 진행 중입니다 — 장애 후 ReconcileAll로 재개 판정 후 시도하십시오.");
         }
         if (state != "COMMITTED")
         {
             throw new InvalidOperationException($"복구 가능 상태가 아님: {state}");
         }
-
-        // AUD-009 — 복구 사전 저널 기록 (파일 이동에 선행)
-        var restoreOpId = "rop-" + Guid.NewGuid().ToString("N")[..12];
-        InsertRestoreJournal(restoreOpId, originalOpId, destPath, sourcePath, expectedHash);
 
         if (!File.Exists(destPath))
         {
@@ -174,42 +301,118 @@ public sealed class Recovery
         {
             throw new InvalidDataException("복구 전 해시 불일치 — fail closed");
         }
-        SetPhase(restoreOpId, "RESTORE_VERIFY");
 
-        string target = sourcePath;
-        if (File.Exists(sourcePath))
+        // GA-008 — 동일 복구의 중복 실행·경쟁 방어: 조건부 갱신으로 예약을 획득한다(원자적).
+        using (var res = _db.Connection.CreateCommand())
         {
-            // 원래 경로 점유 — overwrite 금지, 같은 디렉토리에 다른 이름으로 복구
-            var dir = Path.GetDirectoryName(sourcePath) ?? ".";
-            var name = Path.GetFileNameWithoutExtension(sourcePath);
-            var ext = Path.GetExtension(sourcePath);
-            do
+            res.CommandText = "UPDATE quarantine SET state = 'RESTORING' WHERE quarantine_id = $id AND state = 'COMMITTED';";
+            res.Parameters.AddWithValue("$id", quarantineId);
+            if (res.ExecuteNonQuery() == 0)
             {
-                target = Path.Combine(dir, $"{name}-restored-{Guid.NewGuid().ToString("N")[..8]}{ext}");
-            }
-            while (File.Exists(target));
-        }
-        else
-        {
-            var dir = Path.GetDirectoryName(sourcePath);
-            if (!string.IsNullOrEmpty(dir))
-            {
-                Directory.CreateDirectory(dir);
+                throw new InvalidOperationException("이미 복구가 진행 중입니다 — 원자적 예약 충돌(GA-008).");
             }
         }
 
-        File.Move(destPath, target, overwrite: false);
+        try
+        {
+            // GA-008 — 최종 목적지를 확정한 뒤 durable journal을 작성한다(충돌 시 저널·실제 불일치 제거).
+            string target = sourcePath;
+            if (File.Exists(sourcePath))
+            {
+                var dir = Path.GetDirectoryName(sourcePath) ?? ".";
+                var name = Path.GetFileNameWithoutExtension(sourcePath);
+                var ext = Path.GetExtension(sourcePath);
+                do
+                {
+                    target = Path.Combine(dir, $"{name}-restored-{Guid.NewGuid().ToString("N")[..8]}{ext}");
+                }
+                while (File.Exists(target));
+            }
+            else
+            {
+                var dir = Path.GetDirectoryName(sourcePath);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+            }
 
-        // 이동 후 원본 격이 저널 phase를 RESTORED로 갱신 — COMMITTED↔상태 갱신 사이 크래시는
-        // restore op(RESTORE_PREPARED/DONE)와 quarantine.state로 재개 판정된다.
-        SetOriginalPhase(originalOpId, "RESTORED");
+            // GA-008 — 교차 볼륨 복구에서 일반 File.Move에 의존하지 않는다: 동일 볼륨은 rename,
+            // 교차 볼륨은 검증 복사(.partial → 해시 검증 → rename).
+            // 볼륨 비교는 존재하는 디렉터리 기준(대상 파일은 아직 생성 전이다).
+            var sameVolume = ExactHasher.GetVolumeSerial(destPath)
+                == ExactHasher.GetVolumeSerial(Path.GetDirectoryName(target)!);
+
+            // rename은 파일 객체를 보존하므로 신원(fs_file_id)을 저널에 기록해 재호출 검증에 사용한다.
+            // 복사는 새 객체를 만들므로 해시가 유일한 증거다(신원 기록 생략).
+            var sourceFsId = sameVolume ? ExactHasher.GetFsFileId(destPath) : null;
+            var restoreOpId = "rop-" + Guid.NewGuid().ToString("N")[..12];
+            InsertRestoreJournal(restoreOpId, originalOpId, destPath, target, expectedHash, sourceFsId);
+            SetPhase(restoreOpId, "RESTORE_VERIFY");
+
+            if (sameVolume)
+            {
+                File.Move(destPath, target, overwrite: false);
+            }
+            else
+            {
+                var partial = target + ".partial";
+                File.Copy(destPath, partial, overwrite: false);
+                var partialHash = TryHash(partial);
+                if (partialHash != expectedHash)
+                {
+                    throw new InvalidDataException("교차 볼륨 복구 복사 해시 불일치 — fail closed");
+                }
+                File.Move(partial, target, overwrite: false);
+                File.Delete(destPath);
+            }
+
+            // GA-008 — 복구 이후 실제 목적지의 해시를 재검증한다.
+            var finalHash = TryHash(target);
+            if (finalHash != expectedHash)
+            {
+                SetPhase(restoreOpId, "RESTORE_FAILED");
+                SetQuarantineState(originalOpId, "RECOVERY_REQUIRED", "복구 후 해시 재검증 실패");
+                throw new InvalidDataException($"복구 후 해시 재검증 실패 — fail closed: {target}");
+            }
+
+            // GA-008 — 작업 상태와 quarantine 상태를 동일 트랜잭션으로 확정한다.
+            using var tx = _db.Connection.BeginTransaction();
+            using (var op = _db.Connection.CreateCommand())
+            {
+                op.Transaction = tx;
+                op.CommandText = """
+                    UPDATE operations SET phase = 'RESTORED' WHERE op_id IN ($orig, $rop);
+                    """;
+                op.Parameters.AddWithValue("$orig", originalOpId);
+                op.Parameters.AddWithValue("$rop", restoreOpId);
+                op.ExecuteNonQuery();
+            }
+            using (var q = _db.Connection.CreateCommand())
+            {
+                q.Transaction = tx;
+                q.CommandText = "UPDATE quarantine SET state = 'RESTORED', restored_path = $rp WHERE quarantine_id = $id;";
+                q.Parameters.AddWithValue("$rp", target);
+                q.Parameters.AddWithValue("$id", quarantineId);
+                q.ExecuteNonQuery();
+            }
+            tx.Commit();
+            return target;
+        }
+        catch
+        {
+            // 예약 해제는 ReconcileAll의 몫이다(크래시 재개 경로와 동일) — 실패 상태 보존(INV-06).
+            throw;
+        }
+    }
+
+    /// <summary>GA-008 — 원본 op에 연결된 복구 저널의 기대 신원(fs_file_id) 조회.</summary>
+    private string? GetRestoreJournalFsId(string originalOpId)
+    {
         using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = "UPDATE quarantine SET state = 'RESTORED', restored_path = $rp WHERE quarantine_id = $id;";
-        cmd.Parameters.AddWithValue("$rp", target);
-        cmd.Parameters.AddWithValue("$id", quarantineId);
-        cmd.ExecuteNonQuery();
-        SetPhase(restoreOpId, "RESTORED");
-        return target;
+        cmd.CommandText = "SELECT expected_id FROM operations WHERE related_op_id = $id ORDER BY rowid DESC LIMIT 1;";
+        cmd.Parameters.AddWithValue("$id", originalOpId);
+        return cmd.ExecuteScalar() is string s && s.Length > 0 ? s : null;
     }
 
     // ---- 저널·DB 헬퍼 ----
@@ -225,6 +428,8 @@ public sealed class Recovery
             FROM operations o
             LEFT JOIN quarantine q ON q.op_id = o.op_id
             WHERE o.phase != 'COMMITTED'
+              AND o.phase NOT LIKE 'RESTORE%'
+              AND o.phase != 'RESTORED'
             ORDER BY o.rowid;
             """;
         using var r = cmd.ExecuteReader();
