@@ -1,0 +1,149 @@
+using Archive.Domain;
+
+namespace Archive.Application;
+
+public sealed record RelationshipEvidence(
+    string CandidateVersion,
+    string KeeperVersion,
+    long TotalLengthUs,
+    CoverageVerification Coverage,
+    TrackComparison? Tracks,
+    QualityComparison? Quality);
+
+public enum PlanDecision { Keep, QuarantineCandidate, Conflict, Hold }
+
+public sealed record MultiFilePlanItem(string VersionId, PlanDecision Decision, string ReasonCode);
+
+public sealed record MultiFilePlan(
+    IReadOnlyList<MultiFilePlanItem> Items,
+    IReadOnlyList<string> Keepers);
+
+/// <summary>
+/// M13 확장 — 콘텐츠 매칭 증거(coverage·트랙·품질)로 다대다 보존 계획을 판정한다 (PRD §8.3, §10.3).
+/// - **INV-03**: 후보는 keeper에 대한 직접 검증된 coverage로만 격리 가능 — 세그먼트 체인(A-B-C)을
+///   'A-C 동치'로 추론하지 않는다. keeper가 격리 예정이 되면 의존 후보는 Hold(연쇄 격리 금지).
+/// - **INV-02**: 고유 트랙이 있으면 Conflict(자동 처리 금지). **INV-01**: Unknown/고유 구간은 격리 불가.
+/// - 격리 실행은 없다 — 판정 계획만 생성하며 실행은 T030 SafeExecutor가 승인 계획으로 수행한다.
+/// </summary>
+public sealed class MultiFilePlanner
+{
+    public MultiFilePlan BuildPlan(
+        IReadOnlyList<RelationshipEvidence> relationships,
+        IReadOnlyList<string> declaredKeepers)
+    {
+        var keeperSet = declaredKeepers.ToHashSet();
+        var items = new List<MultiFilePlanItem>();
+        foreach (var keeper in declaredKeepers)
+        {
+            items.Add(new MultiFilePlanItem(keeper, PlanDecision.Keep, "KEEPER"));
+        }
+
+        var keeperInvalid = new HashSet<string>();
+        var decisions = new Dictionary<string, PlanDecision>();
+        var reasons = new Dictionary<string, string>();
+
+        // ---- Pass 1: 관계별 독립 판정 ----
+        var byCandidate = relationships.GroupBy(r => r.CandidateVersion);
+        foreach (var group in byCandidate)
+        {
+            var candidate = group.Key;
+            var outcomes = group.Select(r => Judge(r, keeperSet)).ToList();
+
+            // 하나라도 격리 가능하면 격리 후보(유리한 직접 증거 우선), 아니면 가장 보수적인 상태
+            if (outcomes.Any(o => o.Decision == PlanDecision.QuarantineCandidate))
+            {
+                SetDecision(decisions, reasons, candidate, PlanDecision.QuarantineCandidate, "CONTENT_MATCH");
+            }
+            else if (outcomes.Any(o => o.Decision == PlanDecision.Hold))
+            {
+                SetDecision(decisions, reasons, candidate, PlanDecision.Hold,
+                    outcomes.First(o => o.Decision == PlanDecision.Hold).ReasonCode);
+            }
+            else
+            {
+                SetDecision(decisions, reasons, candidate, PlanDecision.Conflict,
+                    outcomes.First().ReasonCode);
+            }
+        }
+
+        // ---- Pass 2: keeper 유효성 재확인 — 연쇄 격리 금지 (INV-03) ----
+        foreach (var keeper in keeperSet)
+        {
+            if (decisions.TryGetValue(keeper, out var d) && d is PlanDecision.Conflict or PlanDecision.Hold)
+            {
+                keeperInvalid.Add(keeper);
+            }
+        }
+        foreach (var group in byCandidate)
+        {
+            var candidate = group.Key;
+            if (decisions.TryGetValue(candidate, out var d) && d == PlanDecision.QuarantineCandidate)
+            {
+                var invalidKeeper = group.Any(r => keeperInvalid.Contains(r.KeeperVersion));
+                var declared = group.All(r => keeperSet.Contains(r.KeeperVersion)) || group.Any(r => keeperSet.Contains(r.KeeperVersion));
+                if (invalidKeeper || !group.Any(r => keeperSet.Contains(r.KeeperVersion)))
+                {
+                    SetDecision(decisions, reasons, candidate, PlanDecision.Hold, "KEEPER_CHANGED");
+                }
+            }
+        }
+
+        items.AddRange(decisions
+            .Where(kv => !keeperSet.Contains(kv.Key))
+            .Select(kv => new MultiFilePlanItem(kv.Key, kv.Value, reasons[kv.Key]))
+            .OrderBy(i => i.VersionId, StringComparer.Ordinal));
+
+        return new MultiFilePlan(items, declaredKeepers);
+    }
+
+    private static (PlanDecision Decision, string ReasonCode) Judge(
+        RelationshipEvidence r, HashSet<string> keeperSet)
+    {
+        if (!keeperSet.Contains(r.KeeperVersion))
+        {
+            return (PlanDecision.Hold, "KEEPER_CHANGED"); // keeper로 선언되지 않은 대상 — 연쇄 금지
+        }
+
+        // §10.3.4 — Unknown 구간이 있으면 Hold (전 범위 직접 보존 요건 미충족, INV-01)
+        if (r.Coverage.UnknownIntervals.Count > 0)
+        {
+            return (PlanDecision.Hold, "UNKNOWN_GAP");
+        }
+        // 고유 구간 — 격리 불가 (INV-01, PRD §8.4)
+        if (r.Coverage.CoverageRatio is null || r.Coverage.CoverageRatio < 1.0)
+        {
+            return (PlanDecision.Conflict, "UNIQUE_VIDEO");
+        }
+        // 트랙 보존 (INV-02) — 정보 없으면 Hold(fail closed)
+        if (r.Tracks is null)
+        {
+            return (PlanDecision.Hold, "INSUFFICIENT_EVIDENCE");
+        }
+        if (r.Tracks.HasUniqueTrack)
+        {
+            return (PlanDecision.Conflict, "TRACK_MISMATCH");
+        }
+        // 품질 (§10.3.4 "우위 또는 동일", 불확실 시 HOLD) — 정보 없으면 Hold
+        if (r.Quality is null)
+        {
+            return (PlanDecision.Hold, "INSUFFICIENT_EVIDENCE");
+        }
+        return r.Quality.Verdict switch
+        {
+            QualityVerdict.SuperiorB => (PlanDecision.QuarantineCandidate, "CONTENT_MATCH"), // keeper 우위
+            QualityVerdict.Tie => (PlanDecision.QuarantineCandidate, "CONTENT_MATCH"),       // 동등
+            QualityVerdict.ParetoEqual => (PlanDecision.Conflict, "QUALITY_CONFLICT"),       // 트레이드오프 — REVIEW
+            QualityVerdict.SuperiorA => (PlanDecision.Conflict, "QUALITY_CONFLICT"),         // 후보가 더 좋음
+            _ => (PlanDecision.Hold, "INSUFFICIENT_EVIDENCE"),
+        };
+    }
+
+    private static void SetDecision(
+        Dictionary<string, PlanDecision> decisions,
+        Dictionary<string, string> reasons,
+        string versionId, PlanDecision decision, string reason)
+    {
+        decisions[versionId] = decision;
+        reasons[versionId] = reason;
+    }
+}
