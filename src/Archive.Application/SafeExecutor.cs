@@ -21,6 +21,8 @@ public sealed record QuarantineOutcome(
 /// </summary>
 public sealed class SafeExecutor
 {
+    /// <summary>RGA-001/006 - 실행 경계 관찰 훅(테스트 전용, internal). keeper 검증 완료 직후 호출.</summary>
+    internal Action? OnKeeperVerifiedForTest;
     private readonly Database _db;
     private readonly PlanGate _gate;
     private readonly VolumeGate _volumeGate;
@@ -85,6 +87,7 @@ public sealed class SafeExecutor
         string? expectedFsFileId, IReadOnlyList<(string VersionId, string Path)> keepers, CancellationToken ct)
     {
         FileStream? sourceHandle = null;
+        var keeperHandles = new List<FileStream>(); // RGA-001 — keeper 잠금을 저널 확정까지 유지
         try
         {
             // ---- VERIFIED_SOURCE_KEEPERS — 후보별 keeper(GA-001) 잠금·신원 검증 + source TOCTOU 방어 ----
@@ -97,7 +100,8 @@ public sealed class SafeExecutor
                     throw new FileNotFoundException($"keeper 소실(keeper lock): {keeperPath}");
                 }
                 // GA-002 — keeper 쓰기·삭제·rename 차단 잠금(작업 완료까지 유지)
-                using var keeperHandle = ExactHasher.OpenKeeperLockedRead(keeperPath);
+                var keeperHandle = ExactHasher.OpenKeeperLockedRead(keeperPath);
+                keeperHandles.Add(keeperHandle);
                 var keeperHash = ExactHasher.ComputeFullFromStream(keeperHandle, ct);
                 if (keeperHash.Hex != expectedHash)
                 {
@@ -117,6 +121,8 @@ public sealed class SafeExecutor
                     throw new InvalidDataException($"keeper 캐시 해시 불일치: {keeperPath}");
                 }
             }
+                // RGA-001 - keeper verification boundary hook (test observation: handle must still be held here)
+                OnKeeperVerifiedForTest?.Invoke();
 
             // (2) source: 쓰기 잠금 획득 — 검증부터 이동(renamed)까지 핸들을 유지해 TOCTOU 방어.
             sourceHandle = ExactHasher.OpenLockedRead(sourcePath);
@@ -169,6 +175,7 @@ public sealed class SafeExecutor
         }
         finally
         {
+            foreach (var h in keeperHandles) { try { h.Dispose(); } catch { } } // RGA-001 - success/failure all release
             sourceHandle?.Dispose(); // 모든 단계 완료 후 잠금 반납
         }
     }
