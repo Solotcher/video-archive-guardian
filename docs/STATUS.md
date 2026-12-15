@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: AUD-005 (next.md — 파일 버전 및 캐시 무결성)
-state: IN_PROGRESS (감사 보완 STEP 01 — AUD-004 완료)
+active_task: AUD-006 (next.md — CoverageVerifier 정확성)
+state: IN_PROGRESS (감사 보완 STEP 01 — AUD-005 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-026 — AUD-004 커밋)
-last_completed_task: AUD-004 — VolumeGate(FILE_ID_INFO 볼륨 serial 기반 same/교차 판정, resolver 주입)·DestinationGate(격이 루트 재유입 거부, 여유 공간 검증), SafeExecutor same-volume 전용·CrossVolumeCopier 교차 전용 분리, junction 우회 불가 실측 — TDD(RED→GREEN), 테스트 167개 전부 통과
-changed_files: src/Archive.Application/PlanGate.cs(VolumeGate·DestinationGate), src/Archive.Application/SafeExecutor.cs, src/Archive.Application/CrossVolumeCopier.cs, src/Archive.Application/ExactHasher.cs(GetVolumeSerial), tests/Unit/Aud004VolumeTests.cs, tests/Unit/CrossVolumeTests.cs, docs/tasks/AUD004-VolumeGate.md, docs/audit/AUDIT-001.md, docs/STATUS.md
+checkpoint_commit: (CP-027 — AUD-005 커밋)
+last_completed_task: AUD-005 — ExactCandidateFinder current_version 전용 조회(과거 버전 후보 제외·해시 오기록 방지), STALE edge 무효화, Scanner 되돌아간 파일 Switched 전환(캐시 불일치 방지), 경로 임시 ID 접두 구분 — TDD(RED 4/5 재현→GREEN), 테스트 172개 전부 통과
+changed_files: src/Archive.Application/ExactCandidateFinder.cs, src/Archive.Application/Scanner.cs, tests/Unit/Aud005CacheTests.cs, docs/tasks/AUD005-Cache.md, docs/audit/AUDIT-001.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공

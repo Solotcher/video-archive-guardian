@@ -190,49 +190,81 @@ public sealed class Scanner
         cmd.ExecuteNonQuery();
     }
 
-    internal enum VersionOutcome { Unchanged, New, Changed }
+
+    internal enum VersionOutcome { Unchanged, New, Changed, Switched }
 
     /// <summary>
-    /// (size, mtime)이 동일한 버전이 있으면 Unchanged(증분 유지).
-    /// 버전이 없으면 New(첫 관측), 있으나 값이 다르면 새 버전을 만들고 Changed를 반환한다.
+    /// 버전 관리(AUD-005):
+    /// - 파일이 현재 current_version과 (size, mtime)이 동일 → Unchanged(증분 유지).
+    /// - 파일이 **과거 버전의 (size, mtime)으로 돌아간 경우** → 해당 기존 버전을 current_version으로
+    ///   **전환(Switched)** — 신규 버전 생성 없이 캐시 불일치를 방지한다(감사 요구).
+    /// - 그 외(값이 다른 기존 버전 존재) → 새 버전 생성(Changed), 없으면 New.
     /// </summary>
     private VersionOutcome UpsertVersion(long fileId, FileInfo info)
     {
         var mtime = info.LastWriteTimeUtc.ToString("o");
+        string? currentVersionId;
+        long currentSize;
+        string? currentMtime;
+        string? identicalVersionId;
         bool hasAnyVersion;
-        bool identicalExists;
+
         using (var sel = _db.Connection.CreateCommand())
         {
             sel.CommandText = """
                 SELECT
+                    (SELECT current_version FROM files WHERE file_id = $f),
+                    (SELECT size_bytes FROM file_versions WHERE version_id = (SELECT current_version FROM files WHERE file_id = $f)),
+                    (SELECT modified_utc FROM file_versions WHERE version_id = (SELECT current_version FROM files WHERE file_id = $f)),
                     (SELECT COUNT(*) FROM file_versions WHERE file_id = $f),
-                    (SELECT COUNT(*) FROM file_versions WHERE file_id = $f AND size_bytes = $s AND modified_utc = $m);
+                    (SELECT version_id FROM file_versions WHERE file_id = $f AND size_bytes = $s AND modified_utc = $m LIMIT 1);
                 """;
             sel.Parameters.AddWithValue("$f", fileId);
             sel.Parameters.AddWithValue("$s", info.Length);
             sel.Parameters.AddWithValue("$m", mtime);
             using var r = sel.ExecuteReader();
             r.Read();
-            hasAnyVersion = r.GetInt64(0) > 0;
-            identicalExists = r.GetInt64(1) > 0;
+            currentVersionId = r.IsDBNull(0) ? null : r.GetString(0);
+            currentSize = r.IsDBNull(1) ? -1 : r.GetInt64(1);
+            currentMtime = r.IsDBNull(2) ? null : r.GetString(2);
+            hasAnyVersion = r.GetInt64(3) > 0;
+            identicalVersionId = r.IsDBNull(4) ? null : r.GetString(4);
         }
-        if (identicalExists)
+
+        // 파일이 현재 버전과 동일한 상태(변경 없음) — 단, current_version의 (size,mtime)과
+        // 실제 파일이 다르면 되돌아간 것이므로 아래 Switched 분기로 간다.
+        var fileMatchesCurrent = currentVersionId is not null
+            && currentSize == info.Length && currentMtime == mtime;
+
+        if (identicalVersionId is not null && fileMatchesCurrent)
         {
             return VersionOutcome.Unchanged;
         }
+        if (identicalVersionId is not null && !fileMatchesCurrent)
+        {
+            // AUD-005 — 과거 버전으로의 복원: 기존 버전을 current_version으로 전환(신규 생성 아님)
+            using var switchCmd = _db.Connection.CreateCommand();
+            switchCmd.CommandText = "UPDATE files SET current_version = $v WHERE file_id = $f;";
+            switchCmd.Parameters.AddWithValue("$v", identicalVersionId);
+            switchCmd.Parameters.AddWithValue("$f", fileId);
+            switchCmd.ExecuteNonQuery();
+            return VersionOutcome.Switched;
+        }
 
-        var versionId = Guid.NewGuid().ToString("N");
-        using var insert = _db.Connection.CreateCommand();
-        insert.CommandText = """
-            INSERT INTO file_versions(version_id, file_id, size_bytes, modified_utc, created_at_utc, stable_state)
-            VALUES ($v, $f, $s, $m, $m, 'stable');
-            UPDATE files SET current_version = $v WHERE file_id = $f;
-            """;
-        insert.Parameters.AddWithValue("$v", versionId);
-        insert.Parameters.AddWithValue("$f", fileId);
-        insert.Parameters.AddWithValue("$s", info.Length);
-        insert.Parameters.AddWithValue("$m", mtime);
-        insert.ExecuteNonQuery();
+        var newVersionId = Guid.NewGuid().ToString("N");
+        using (var insert = _db.Connection.CreateCommand())
+        {
+            insert.CommandText = """
+                INSERT INTO file_versions(version_id, file_id, size_bytes, modified_utc, created_at_utc, stable_state)
+                VALUES ($v, $f, $s, $m, $m, 'stable');
+                UPDATE files SET current_version = $v WHERE file_id = $f;
+                """;
+            insert.Parameters.AddWithValue("$v", newVersionId);
+            insert.Parameters.AddWithValue("$f", fileId);
+            insert.Parameters.AddWithValue("$s", info.Length);
+            insert.Parameters.AddWithValue("$m", mtime);
+            insert.ExecuteNonQuery();
+        }
         return hasAnyVersion ? VersionOutcome.Changed : VersionOutcome.New;
     }
 

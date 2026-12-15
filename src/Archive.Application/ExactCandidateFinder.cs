@@ -29,6 +29,7 @@ public sealed class ExactCandidateFinder
 
     public ExactFindResult FindCandidates(CancellationToken ct = default)
     {
+        MarkStaleEdges(); // AUD-005: 현재 버전이 아닌 버전을 참조하는 edge를 무효화한다(INV-05)
         int groupsExamined = 0, partialComputed = 0, fullComputed = 0, cachedUsed = 0, pairsFound = 0;
         var paramsHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes($"{_spec.HeadBytes}:{_spec.MiddleBytes}:{_spec.TailBytes}")))[..16];
@@ -114,11 +115,33 @@ public sealed class ExactCandidateFinder
 
     // ---- 저장 계층 ----
 
-    private List<List<string>> SizeGroups() // 동일 size별 version_id 그룹 목록
+    /// <summary>AUD-005 — current_version이 아닌 버전을 참조하는 후보 edge를 STALE로 무효화한다.</summary>
+    private void MarkStaleEdges()
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            UPDATE candidate_edges SET state = 'STALE'
+            WHERE state != 'STALE' AND (
+                version_a IN (SELECT v.version_id FROM file_versions v
+                              JOIN files f ON f.file_id = v.file_id
+                              WHERE f.current_version IS NULL OR f.current_version != v.version_id)
+             OR version_b IN (SELECT v.version_id FROM file_versions v
+                              JOIN files f ON f.file_id = v.file_id
+                              WHERE f.current_version IS NULL OR f.current_version != v.version_id));
+            """;
+        cmd.ExecuteNonQuery();
+    }
+
+    private List<List<string>> SizeGroups() // AUD-005: 검증된 현재 버전만 후보 대상 (과거 버전 제외)
     {
         var groups = new Dictionary<long, List<string>>();
         using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = "SELECT version_id, size_bytes FROM file_versions ORDER BY size_bytes, version_id;";
+        cmd.CommandText = """
+            SELECT v.version_id, v.size_bytes FROM file_versions v
+            JOIN files f ON f.file_id = v.file_id
+            WHERE f.current_version = v.version_id
+            ORDER BY v.size_bytes, v.version_id;
+            """;
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
