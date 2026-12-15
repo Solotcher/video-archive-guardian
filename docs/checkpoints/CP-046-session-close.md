@@ -1,4 +1,11 @@
-# CP-046 — 세션 종료 시점 (P1-013 Stage 5 연결 완료, 2026-12-17)
+# CP-046 — 세션 종료 시점 (P1-013 Stage 2 연결 + Ga003 레이스 긴급 기록, 2026-12-17)
+
+## ⚠️ 다음 세션 최우선 (미완료 — 이번 세션 시도 중 구조 복잡도로 보류)
+
+**Ga003 동시 복구 레이스**(단독 3/5 재현): Restore의 예약(조건부 UPDATE)·검증·이동·확정을
+`BEGIN IMMEDIATE`(BeginTransaction Serializable) 단일 트랜잭션으로 원자화해야 함.
+주의: InsertJournal·FinalizeRestore가 각자 내부 트랜잭션을 열므로 외부 tx로 통합 시 중첩 BEGIN 오류 발생 —
+tx를 매개변수로 전달하도록 구조 변경 필요. 이번 세션은 시도 후 원복(7bec7e2 상태 정상).
 
 - 테스트: 301/301 (건너뜀 0)
 - HEAD: fba24a3 = origin/main (동기화 실측)
