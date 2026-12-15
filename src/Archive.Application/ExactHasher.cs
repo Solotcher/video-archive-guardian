@@ -38,7 +38,9 @@ public static class ExactHasher
 
     public static PartialHashResult ComputePartial(string path, PartialHashSpec spec, CancellationToken ct = default)
     {
-        using var stream = OpenReadShared(path);
+        // GA-005 — 쓰기 차단 잠금으로만 읽는다: 공유 쓰기가 허용된 파일의 해시는 안정된 콘텐츠의 증명이 아니다.
+        var before = new FileInfo(path);
+        using var stream = OpenLockedRead(path);
         var length = stream.Length;
 
         using var combined = new MemoryStream();
@@ -65,6 +67,12 @@ public static class ExactHasher
 
         ct.ThrowIfCancellationRequested();
         combined.Seek(0, SeekOrigin.Begin);
+        // GA-005 — 읽기 전후 (size, mtime) 대조: 부분 해시도 불완전 읽기를 정상 결과로 저장하지 않는다.
+        var after = new FileInfo(path);
+        if (before.Length != after.Length || before.LastWriteTimeUtc != after.LastWriteTimeUtc)
+        {
+            throw new InvalidOperationException($"부분 해시 계산 중 파일 변경 감지: {path}");
+        }
         return new PartialHashResult(Convert.ToHexString(SHA256.HashData(combined)), length);
     }
 
@@ -109,7 +117,9 @@ public static class ExactHasher
     public static FullHashResult ComputeFull(string path, CancellationToken ct = default)
     {
         var before = new FileInfo(path);
-        using var stream = OpenReadShared(path);
+        // GA-005 — 쓰기 차단 잠금으로만 읽는다: 공유 쓰기 중인 파일의 해시는 안정 증명으로 사용하지 않는다.
+        // (다른 프로세스가 쓰기 핸들을 보유 중이면 열기가 실패 — fail closed)
+        using var stream = OpenLockedRead(path);
         using var sha = SHA256.Create();
         var buffer = new byte[1024 * 1024];
         int read;
@@ -127,10 +137,6 @@ public static class ExactHasher
         }
         return new FullHashResult(Convert.ToHexString(sha.Hash ?? Array.Empty<byte>()), after.Length);
     }
-
-    private static FileStream OpenReadShared(string path) => new(
-        path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
-        bufferSize: 1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
     private static void ReadExactly(FileStream stream, byte[] buffer, int offset, CancellationToken ct)
     {

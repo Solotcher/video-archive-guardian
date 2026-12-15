@@ -204,6 +204,15 @@ public sealed class Scanner
         return (cmd.ExecuteScalar() as string) ?? throw new InvalidOperationException("volume 조회 실패");
     }
 
+    /// <summary>GA-005 — 버전의 sha256 캐시 조회(Switched 강한 증거 판별용).</summary>
+    private string? Sha256Of(string versionId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT sha256 FROM file_versions WHERE version_id = $id AND sha256 IS NOT NULL;";
+        cmd.Parameters.AddWithValue("$id", versionId);
+        return cmd.ExecuteScalar() as string;
+    }
+
     private void UpsertPath(long fileId, long rootId, string originalPath, long generation, string volumeId)
     {
         var full = Path.GetFullPath(originalPath);
@@ -273,17 +282,44 @@ public sealed class Scanner
 
         if (identicalVersionId is not null && fileMatchesCurrent)
         {
-            return VersionOutcome.Unchanged;
+            // GA-005 — (size,mtime)만으로는 내용 동일을 확정할 수 없다: 현재 버전에 해시 캐시가 있으면
+            // 재계산해 대조하고, 불일치하면 캐시 오염을 막기 위해 새 버전으로 기록한다(분석 대상 파일만 비용 발생).
+            var cachedSha = Sha256Of(currentVersionId!);
+            if (cachedSha is not null)
+            {
+                var full = ExactHasher.ComputeFull(info.FullName);
+                if (string.Equals(full.Hex, cachedSha, StringComparison.OrdinalIgnoreCase))
+                {
+                    return VersionOutcome.Unchanged;
+                }
+                // 불일치 — 내용이 (size,mtime 보존 상태로) 변경됨 → 아래 새 버전 경로로 진행
+            }
+            else
+            {
+                return VersionOutcome.Unchanged;
+            }
         }
         if (identicalVersionId is not null && !fileMatchesCurrent)
         {
-            // AUD-005 — 과거 버전으로의 복원: 기존 버전을 current_version으로 전환(신규 생성 아님)
-            using var switchCmd = _db.Connection.CreateCommand();
-            switchCmd.CommandText = "UPDATE files SET current_version = $v WHERE file_id = $f;";
-            switchCmd.Parameters.AddWithValue("$v", identicalVersionId);
-            switchCmd.Parameters.AddWithValue("$f", fileId);
-            switchCmd.ExecuteNonQuery();
-            return VersionOutcome.Switched;
+            // GA-005 — size+mtime만으로는 과거 콘텐츠와 동일함을 확정할 수 없다.
+            // 과거 버전 전환(Switched)은 강한 증거(과거 버전 sha256 캐시와 현재 파일 sha256 일치)가 있을 때만 허용.
+            var candidateSha = Sha256Of(identicalVersionId);
+            if (candidateSha is not null)
+            {
+                var currentFull = ExactHasher.ComputeFull(info.FullName);
+                if (string.Equals(currentFull.Hex, candidateSha, StringComparison.OrdinalIgnoreCase))
+                {
+                    // AUD-005 — 되돌아간 파일 캐시 재사용: 과거 버전을 current_version으로 전환(신규 생성 아님)
+                    using var switchCmd = _db.Connection.CreateCommand();
+                    switchCmd.CommandText = "UPDATE files SET current_version = $v WHERE file_id = $f;";
+                    switchCmd.Parameters.AddWithValue("$v", identicalVersionId);
+                    switchCmd.Parameters.AddWithValue("$f", fileId);
+                    switchCmd.ExecuteNonQuery();
+                    return VersionOutcome.Switched;
+                }
+                // sha 불일치 — 내용이 다르므로 과거 버전 전환 금지 → 아래 새 버전 경로로 진행
+            }
+            // 증거(sha 캐시) 없음 — 보수적으로 새 버전으로 기록한다(과거 버전 전환 금지)
         }
 
         var newVersionId = Guid.NewGuid().ToString("N");

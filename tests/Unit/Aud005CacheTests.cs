@@ -124,9 +124,13 @@ public class Aud005CacheTests : IDisposable
     {
         var file = Path.Combine(_root, "back.mkv");
         File.WriteAllBytes(file, new byte[] { 1, 1, 1 });
+        // GA-005 — Switched는 강한 증거(sha256 캐시 일치)가 필요하므로 쌍둥이로 size 그룹을 만들어 캐시한다
+        File.WriteAllBytes(Path.Combine(_root, "back-twin.mkv"), new byte[] { 1, 1, 1 });
         var v1Mtime = DateTime.UtcNow; // 과거 버전의 mtime을 기록 — "크기+mtime이 돌아간" 시나리오
         File.SetLastWriteTimeUtc(file, v1Mtime);
+        File.SetLastWriteTimeUtc(Path.Combine(_root, "back-twin.mkv"), v1Mtime);
         ScanAll();
+        new ExactCandidateFinder(_db).FindCandidates();
         var v1 = VersionIdOf("back.mkv");
 
         File.WriteAllBytes(file, new byte[] { 2, 2, 2, 2 });

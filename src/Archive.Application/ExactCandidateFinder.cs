@@ -50,9 +50,9 @@ public sealed class ExactCandidateFinder
                 if (partial is null)
                 {
                     var versionPath = PathOf(versionId);
-                    if (versionPath is null)
+                    if (versionPath is null || !IsStillCurrent(versionId))
                     {
-                        continue; // 경로 없음(삭제됨) — 후보 생성 불가, 고유로 표시 금지(PRD §7.3)
+                        continue; // 경로 없음 또는 이미 과거 버전 — 분석 금지(GA-005 분석 직전 검증)
                     }
                     var computed = ExactHasher.ComputePartial(versionPath, _spec, ct);
                     partial = computed.Hex;
@@ -80,12 +80,16 @@ public sealed class ExactCandidateFinder
                     if (full is null)
                     {
                         var versionPath = PathOf(versionId);
-                        if (versionPath is null)
+                        if (versionPath is null || !IsStillCurrent(versionId))
+                        {
+                            continue; // GA-005 — 분석 직전 검증 실패: 결과 확정 금지
+                        }
+                        full = ExactHasher.ComputeFull(versionPath, ct).Hex;
+                        // GA-005 — 조건부 저장: 계산 직후 current_version이 바뀌었으면 결과를 폐기한다
+                        if (!TrySaveFullHash(versionId, full))
                         {
                             continue;
                         }
-                        full = ExactHasher.ComputeFull(versionPath, ct).Hex;
-                        SaveFull(versionId, full);
                         fullComputed++;
                     }
                     else
@@ -205,11 +209,38 @@ public sealed class ExactCandidateFinder
 
     private void SaveFull(string versionId, string hex)
     {
+        TrySaveFullHash(versionId, hex);
+    }
+
+    /// <summary>
+    /// GA-005 — 해시 저장 조건부 트랜잭션: version이 **여전히 해당 파일의 current_version일 때만** 저장한다.
+    /// 분석 도중 DB current_version이 바뀌면 결과 확정을 금지한다(저장 거부 = false).
+    /// </summary>
+    public bool TrySaveFullHash(string versionId, string hex)
+    {
         using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = "UPDATE file_versions SET sha256 = $h WHERE version_id = $id;";
+        cmd.CommandText = """
+            UPDATE file_versions SET sha256 = $h
+            WHERE version_id = $id
+              AND version_id = (SELECT current_version FROM files
+                                WHERE file_id = (SELECT file_id FROM file_versions WHERE version_id = $id));
+            """;
         cmd.Parameters.AddWithValue("$h", hex);
         cmd.Parameters.AddWithValue("$id", versionId);
-        cmd.ExecuteNonQuery();
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>GA-005 — 분석 직전 현재 버전 재확인: current_version이 아니면 분석을 진행하지 않는다.</summary>
+    private bool IsStillCurrent(string versionId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT COUNT(*) FROM files
+            WHERE current_version = $id
+              AND file_id = (SELECT file_id FROM file_versions WHERE version_id = $id);
+            """;
+        cmd.Parameters.AddWithValue("$id", versionId);
+        return (long)(cmd.ExecuteScalar() ?? 0L) > 0;
     }
 
     private void UpsertExactEdge(string a, string b)
