@@ -5,13 +5,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: T010 (PRD — Domain)
-state: BLOCKED (dotnet SDK 미설치 — 설치 승인 필요)
+active_task: T011 (PRD — SQLite schema, jobs, backup/migrations)
+state: IN_PROGRESS
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: CP-007 (ADR 수락·dependency 고정 커밋)
-last_completed_task: Phase 0 전체 완료 + 사용자 승인(ADR-0001~0005 수락) + dependency 고정(third_party/DEPENDENCIES.md)
-changed_files: docs/adr/ADR-0001~0005(수락), third_party/DEPENDENCIES.md, docs/STATUS.md, docs/checkpoints/CP-007-*.md
+checkpoint_commit: CP-008 (T010 Domain 골격 커밋)
+last_completed_task: T010 — .NET 10 SDK(10.0.405) 설치, sln + src/Archive.Domain(Interval·IntervalSet·FileIdentity·VerifiedStatus·ReasonCode) + 단위 테스트 15개 전부 통과
+changed_files: VAG.sln, src/Archive.Domain/*, tests/Unit/*, docs/tasks/T010-Domain.md, third_party/DEPENDENCIES.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -20,9 +20,9 @@ commands_run_and_exit_codes:
 tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
-known_risks_or_blockers: **dotnet SDK 미설치(런타임만 존재) — T010 착수 blocker**, fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: T010 착수 blocker 해소 — .NET 10 SDK 설치(사용자 승인 하 winget 등) → dotnet --list-sdks 확인 → sln + src/Archive.Domain 생성(PRD T010: interval·identity·policies, unit fixtures, no file mutation)
-next_task: T010 Domain → T011 SQLite schema. fpcalc v1.6.2 확보(FFmpeg 기반 LGPL 빌드)도 병행 필요
+known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
+resume_from_exact_step: T011 — SQLite schema·jobs·backup/migrations (T010 골격 위). 구현 승인 상태이므로 순차 진행, 각 TASK 완료 시 커밋
+next_task: T011 → T012 (Scanner/roots/physical volume mapping)
 ```
 
 ## Phase 0 진행 현황

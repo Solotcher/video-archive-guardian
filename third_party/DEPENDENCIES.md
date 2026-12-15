@@ -19,7 +19,7 @@
 | 도구 | 버전 | 출처 | 용도 | 비고 |
 |---|---|---|---|---|
 | fpcalc (Chromaprint) | v1.6.2 (2026-10-15) | github.com/acoustid/chromaprint releases | 오디오 지문 (ADR-0003) | **미설치** — FFmpeg 기반 빌드(LGPL) 선택, FFTW3 빌드 금지 |
-| .NET SDK | 10 (LTS) | dotnet.microsoft.com | 앱 빌드 (ADR-0002) | **미설치 — T010 착수 blocker. 설치는 별도 사용자 승인 후 winget 등으로 진행** |
+| .NET SDK | 10 (LTS) | dotnet.microsoft.com | 앱 빌드 (ADR-0002) | **10.0.405 설치 완료** (winget, 2026-12-15 사용자 승인) |
 
 ## 라이브러리 (구현 단계 패키지 고정 대상 — NuGet 버전은 착수 시 확정)
 
