@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: AUD-003 (next.md — 승인 계획 무결성 및 실행 권한)
-state: IN_PROGRESS (감사 보완 STEP 01 — AUD-002 완료)
+active_task: AUD-004 (next.md — 동일/교차 볼륨 분리)
+state: IN_PROGRESS (감사 보완 STEP 01 — AUD-003 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-025 — AUD-002 커밋)
-last_completed_task: AUD-002 — 격리 수 = members−MinCopies 제한(남는 독립 복제≥MinCopies), 하드링크 단일 version 수렴 확인, T021 테스트 기대치 감사 정책 반영 수정 — TDD(RED 2/4 재현→GREEN), 테스트 158개 전부 통과
-changed_files: src/Archive.Application/RetentionPlanner.cs, tests/Unit/Aud002MinCopiesTests.cs, tests/Unit/RetentionPlannerTests.cs, docs/audit/AUDIT-001.md, docs/STATUS.md
+checkpoint_commit: (CP-025 — AUD-003 커밋)
+last_completed_task: AUD-003 — DB 단일 진실 원천 전환(SafeExecutor·CrossVolumeCopier가 planId+versionId만 수용), PlanGate 공용 게이트(승인 상태·격리 대상·exact 전용·digest 재계산 대조·중복 방지·protected 재검증), 승인 DB 기록 — TDD(RED 9/9→GREEN), 테스트 159개 전부 통과
+changed_files: src/Archive.Application/SafeExecutor.cs, src/Archive.Application/CrossVolumeCopier.cs, src/Archive.Application/PlanGate.cs, src/Archive.Application/RetentionPlanner.cs, src/Archive.Desktop/ViewModels/ViewModels.cs, tests/Unit/SafeExecutorTests.cs, tests/Unit/CrossVolumeTests.cs, tests/Unit/QuarantineViewModelTests.cs, tests/Unit/Aud001KeeperTests.cs, docs/audit/AUDIT-001.md, docs/checkpoints/CP-025-aud003.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: AUD-003 착수 — 승인 계획 무결성(불변 스냅샷·canonical digest 재계산·DB 대조·FileId/경로/Action/해시 검증·우회 호출 방어·재사용 방지 — TDD 재현 테스트 선행)
-next_task: AUD-003 → AUD-004 (동일/교차 볼륨 분리)
+resume_from_exact_step: AUD-004 착수 — 동일/교차 볼륨 분리(볼륨 ID 기반 판단, junction·mount 우회 방어, 격리 디렉터리 스캔 제외, 여유 공간 확인 — TDD 재현 테스트 선행)
+next_task: AUD-004 → AUD-005 (파일 버전·캐시 무결성)
 ```
 
 ## Phase 0 진행 현황

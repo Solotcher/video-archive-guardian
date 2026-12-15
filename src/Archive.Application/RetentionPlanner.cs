@@ -52,12 +52,42 @@ public sealed class RetentionPlanner
     public PlanDraft CreateExactDryRunPlan(CancellationToken ct = default)
     {
         var items = BuildItems(ct);
-        var snapshot = JsonSerializer.Serialize(items);
-        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(snapshot)));
+        var digest = RecomputeDigest(items.Select(i => (i.VersionId, i.Action.ToString(), i.ReasonCode)));
         var planId = "plan-" + Guid.NewGuid().ToString("N")[..12];
 
         Persist(planId, digest, items);
         return new PlanDraft(planId, _policy.PolicyHash, digest, "DRY_RUN", items);
+    }
+
+    /// <summary>
+    /// AUD-003 — canonical digest 재계산: 항목(versionId|ACTION|reason)을 순정렬 직렬화한 SHA-256.
+    /// action은 DB 저장 형식과 동일하게 대문자로 정규화한다(생성 시 PascalCase와 무관하게 일치).
+    /// 실행 직전에 이 값으로 plans.snapshot_digest를 대조해 계획 목록 조작을 감지한다.
+    /// </summary>
+    public static string RecomputeDigest(IEnumerable<(string VersionId, string Action, string ReasonCode)> items)
+    {
+        var canonical = string.Join(";", items
+            .OrderBy(i => i.VersionId, StringComparer.Ordinal)
+            .Select(i => $"{i.VersionId}|{i.Action.ToUpperInvariant()}|{i.ReasonCode}"));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+    }
+
+    /// <summary>AUD-003 — DB에 기록된 계획 항목을 digest 재계산용으로 로드. 계획이 없으면 null.</summary>
+    public List<(string VersionId, string Action, string ReasonCode)>? LoadPlanItemsForDigest(string planId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT candidate_version, action, reason_code FROM plan_items
+            WHERE plan_id = $p ORDER BY candidate_version;
+            """;
+        cmd.Parameters.AddWithValue("$p", planId);
+        using var r = cmd.ExecuteReader();
+        var list = new List<(string, string, string)>();
+        while (r.Read())
+        {
+            list.Add((r.GetString(0), r.GetString(1), r.GetString(2)));
+        }
+        return list.Count > 0 ? list : null;
     }
 
     // ---- 계획 생성 ----

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Archive.Domain;
 using Archive.Storage;
 using Microsoft.Data.Sqlite;
 
@@ -13,86 +12,58 @@ public sealed record QuarantineOutcome(
     string? Error);
 
 /// <summary>
-/// M14 SafeExecutor — 승인된 격리 후보를 저널 상태 머신으로 이동한다 (same-volume, PRD §14.3).
-/// - 저널(durable manifest)이 파일 작업보다 항상 앞선다: SQLite synchronous=FULL로 PREPARED가 먼저 기록된다.
-/// - overwrite 금지, 실패 시 source·dest 보존(INV-06), phase는 실제 완료 단계만 기록한다.
-/// - 크래시 후 판정은 Recovery.ReconcileAll이 담당한다.
+/// M14 SafeExecutor — 승인된 계획을 저널 상태 머신으로 실행한다 (same-volume, PRD §14.3, AUD-003).
+/// **DB가 실행의 유일한 진실 원천**이며 검증은 PlanGate로 통일되어 있다:
+/// 승인 상태(APPROVED) → 실행 항목 로드(격리 대상·exact 전용) → canonical digest 재계산 대조 →
+/// 실행 중복 방지 → protected 실행 직전 재검증 → 기대 해시 미확정 시 fail closed.
+/// keeper 잠금·신원 검증과 source TOCTOU 방어는 AUD-001 구현을 유지한다.
+/// 저널(durable manifest)이 파일 작업보다 항상 앞선다(PRD §14.3). overwrite 금지, 실패 시 보존(INV-06).
 /// </summary>
 public sealed class SafeExecutor
 {
     private readonly Database _db;
+    private readonly PlanGate _gate;
 
-    public SafeExecutor(Database db) => _db = db;
-
-    public QuarantineOutcome ExecuteQuarantine(PlanDraft plan, PlanItem item, string quarantineRoot, CancellationToken ct = default)
+    public SafeExecutor(Database db)
     {
-        if (item.Action != PlanItemAction.QuarantineCandidate)
-        {
-            throw new InvalidOperationException($"격리 대상 항목이 아닙니다: {item.Action}");
-        }
+        _db = db;
+        _gate = new PlanGate(db);
+    }
+
+    public QuarantineOutcome ExecuteQuarantine(string planId, string versionId, string quarantineRoot, CancellationToken ct = default)
+    {
         Directory.CreateDirectory(quarantineRoot);
+
+        // ---- AUD-003 게이트: 승인·항목·digest·중복·protected·기대 해시 ----
+        var storedDigest = _gate.RequireApproved(planId);
+        var (itemId, _) = _gate.RequireExecutableCandidate(planId, versionId);
+        _gate.VerifyDigest(planId, storedDigest);
+        _gate.RequireNotExecuted(planId, versionId);
+        var evidence = _gate.LoadEvidence(versionId);
 
         var opId = "op-" + Guid.NewGuid().ToString("N")[..12];
         var quarantineId = "q-" + Guid.NewGuid().ToString("N")[..12];
-        var destPath = Path.Combine(quarantineRoot, opId + Path.GetExtension(item.OriginalPath));
-        if (File.Exists(destPath)) // UUID 경로라 사실상 불가능하나 overwrite 금지 원칙상 명시 검사
+        var destPath = Path.Combine(quarantineRoot, opId + Path.GetExtension(evidence.OriginalPath));
+        if (File.Exists(destPath))
         {
             throw new InvalidOperationException($"dest 충돌(선점): {destPath}");
         }
 
-        // expected 해시 — sha256 캐시가 없으면 지금 계산해 저널에 고정한다 (manifest의 checksum)
-        var expectedHash = GetCachedSha256(item.VersionId)
-            ?? ExactHasher.ComputeFull(item.OriginalPath, ct).Hex;
-
         // ---- PREPARED: 저널이 파일 작업보다 앞선다 (PRD §14.3) ----
-        using (var tx = _db.Connection.BeginTransaction())
-        {
-            using (var op = _db.Connection.CreateCommand())
-            {
-                op.Transaction = tx;
-                op.CommandText = """
-                    INSERT INTO operations(op_id, source_path, dest_path, expected_id, expected_hash, expected_size, phase)
-                    VALUES ($op, $src, $dst, $fid, $hash, $size, 'PREPARED');
-                    """;
-                op.Parameters.AddWithValue("$op", opId);
-                op.Parameters.AddWithValue("$src", item.OriginalPath);
-                op.Parameters.AddWithValue("$dst", destPath);
-                op.Parameters.AddWithValue("$fid", item.FileId);
-                op.Parameters.AddWithValue("$hash", expectedHash);
-                op.Parameters.AddWithValue("$size", new FileInfo(item.OriginalPath).Length);
-                op.ExecuteNonQuery();
-            }
-            using (var q = _db.Connection.CreateCommand())
-            {
-                q.Transaction = tx;
-                q.CommandText = """
-                    INSERT INTO quarantine(quarantine_id, op_id, manifest, source_path, dest_path, sha256, state)
-                    VALUES ($q, $op, $m, $src, $dst, $h, 'PENDING');
-                    """;
-                q.Parameters.AddWithValue("$q", quarantineId);
-                q.Parameters.AddWithValue("$op", opId);
-                q.Parameters.AddWithValue("$m", JsonSerializer.Serialize(new
-                {
-                    plan_id = plan.PlanId,
-                    plan_digest = plan.SnapshotDigest,
-                    version_id = item.VersionId,
-                    reason_code = item.ReasonCode,
-                    created_utc = DateTimeOffset.UtcNow.ToString("o"),
-                }));
-                q.Parameters.AddWithValue("$src", item.OriginalPath);
-                q.Parameters.AddWithValue("$dst", destPath);
-                q.Parameters.AddWithValue("$h", expectedHash);
-                q.ExecuteNonQuery();
-            }
-            tx.Commit();
-        }
+        InsertJournal(opId, quarantineId, planId, itemId, evidence, destPath);
+        MarkPlanItemState(planId, versionId, "EXECUTING");
 
-        var outcome = RunPhases(opId, quarantineId, item.OriginalPath, destPath, expectedHash, plan, ct);
+        var outcome = RunPhases(opId, quarantineId, evidence.OriginalPath, destPath, evidence.Sha256, planId, ct);
+        if (outcome.Success)
+        {
+            MarkPlanItemExecuted(planId, versionId);
+        }
         return new QuarantineOutcome(opId, quarantineId, outcome.Phase, outcome.Success, outcome.Error);
     }
 
     private (string Phase, bool Success, string? Error) RunPhases(
-        string opId, string quarantineId, string sourcePath, string destPath, string expectedHash, PlanDraft plan, CancellationToken ct)
+        string opId, string quarantineId, string sourcePath, string destPath, string expectedHash,
+        string planId, CancellationToken ct)
     {
         FileStream? sourceHandle = null;
         try
@@ -100,25 +71,23 @@ public sealed class SafeExecutor
             // ---- VERIFIED_SOURCE_KEEPERS — keeper 잠금·신원 검증(AUD-001) + source TOCTOU 방어 ----
             ct.ThrowIfCancellationRequested();
 
-            // (1) keeper 검증: 쓰기 잠금 획득(FileShare.Read) → 잠금 상태에서 실해시 계산 →
-            //     계획 시점 기대 해시(expectedHash, 임의 확정 금지)와 대조. exact 관계 재확인.
-            foreach (var keeper in plan.Items.Where(i => i.Action == PlanItemAction.Keep))
+            foreach (var (keeperVersion, keeperPath) in _gate.KeeperVersions(planId))
             {
-                if (!File.Exists(keeper.OriginalPath))
+                if (!File.Exists(keeperPath))
                 {
-                    throw new FileNotFoundException($"keeper 소실(keeper lock): {keeper.OriginalPath}");
+                    throw new FileNotFoundException($"keeper 소실(keeper lock): {keeperPath}");
                 }
-                using var keeperHandle = ExactHasher.OpenLockedRead(keeper.OriginalPath);
+                using var keeperHandle = ExactHasher.OpenLockedRead(keeperPath);
                 var keeperHash = ExactHasher.ComputeFullFromStream(keeperHandle, ct);
                 if (keeperHash.Hex != expectedHash)
                 {
                     throw new InvalidDataException(
-                        $"keeper 내용이 계획 시점과 다름 — exact 관계 붕괴(격리 중단): {keeper.OriginalPath}");
+                        $"keeper 내용이 계획 시점과 다름 — exact 관계 붕괴(격리 중단): {keeperPath}");
                 }
-                var keeperCache = GetCachedSha256(keeper.VersionId);
+                var keeperCache = GetCachedSha256(keeperVersion);
                 if (keeperCache is not null && keeperCache != keeperHash.Hex)
                 {
-                    throw new InvalidDataException($"keeper 캐시 해시 불일치: {keeper.OriginalPath}");
+                    throw new InvalidDataException($"keeper 캐시 해시 불일치: {keeperPath}");
                 }
             }
 
@@ -163,12 +132,79 @@ public sealed class SafeExecutor
         }
     }
 
-    public string GetPhase(string opId)
+    // ---- 저널·DB 헬퍼 ----
+
+    private void InsertJournal(
+        string opId, string quarantineId, string planId, int itemId,
+        PlanGate.ExecutionEvidence evidence, string destPath)
+    {
+        using var tx = _db.Connection.BeginTransaction();
+        using (var op = _db.Connection.CreateCommand())
+        {
+            op.Transaction = tx;
+            op.CommandText = """
+                INSERT INTO operations(op_id, item_id, source_path, dest_path, expected_id, expected_hash, expected_size, phase)
+                VALUES ($op, $item, $src, $dst, $fid, $hash, $size, 'PREPARED');
+                """;
+            op.Parameters.AddWithValue("$op", opId);
+            op.Parameters.AddWithValue("$item", itemId);
+            op.Parameters.AddWithValue("$src", evidence.OriginalPath);
+            op.Parameters.AddWithValue("$dst", destPath);
+            op.Parameters.AddWithValue("$fid", evidence.FileId);
+            op.Parameters.AddWithValue("$hash", evidence.Sha256);
+            op.Parameters.AddWithValue("$size", new FileInfo(evidence.OriginalPath).Length);
+            op.ExecuteNonQuery();
+        }
+        using (var q = _db.Connection.CreateCommand())
+        {
+            q.Transaction = tx;
+            q.CommandText = """
+                INSERT INTO quarantine(quarantine_id, op_id, manifest, source_path, dest_path, sha256, state)
+                VALUES ($q, $op, $m, $src, $dst, $h, 'PENDING');
+                """;
+            q.Parameters.AddWithValue("$q", quarantineId);
+            q.Parameters.AddWithValue("$op", opId);
+            q.Parameters.AddWithValue("$m", JsonSerializer.Serialize(new
+            {
+                plan_id = planId,
+                version_id = evidence.VersionId,
+                file_id = evidence.FileId,
+                reason_code = "EXACT_MATCH",
+                created_utc = DateTimeOffset.UtcNow.ToString("o"),
+            }));
+            q.Parameters.AddWithValue("$src", evidence.OriginalPath);
+            q.Parameters.AddWithValue("$dst", destPath);
+            q.Parameters.AddWithValue("$h", evidence.Sha256);
+            q.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
+    private void MarkPlanItemState(string planId, string versionId, string state)
     {
         using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = "SELECT phase FROM operations WHERE op_id = $id;";
-        cmd.Parameters.AddWithValue("$id", opId);
-        return cmd.ExecuteScalar() as string ?? "UNKNOWN";
+        cmd.CommandText = """
+            UPDATE plan_items SET state = $s
+            WHERE plan_id = $p AND candidate_version = $v;
+            """;
+        cmd.Parameters.AddWithValue("$s", state);
+        cmd.Parameters.AddWithValue("$p", planId);
+        cmd.Parameters.AddWithValue("$v", versionId);
+        cmd.ExecuteNonQuery();
+    }
+
+    private void MarkPlanItemExecuted(string planId, string versionId)
+    {
+        MarkPlanItemState(planId, versionId, "EXECUTED");
+        // 모든 격리 후보가 실행 완료되면 계획을 EXECUTED로 — 승인 재사용 방지(AUD-003)
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            UPDATE plans SET status = 'EXECUTED'
+            WHERE plan_id = $p
+              AND NOT EXISTS (SELECT 1 FROM plan_items pi WHERE pi.plan_id = $p AND pi.state != 'EXECUTED');
+            """;
+        cmd.Parameters.AddWithValue("$p", planId);
+        cmd.ExecuteNonQuery();
     }
 
     private void SetPhase(string opId, string phase)
@@ -195,6 +231,14 @@ public sealed class SafeExecutor
             ev.Parameters.AddWithValue("$id", quarantineId);
             ev.ExecuteNonQuery();
         }
+    }
+
+    private string GetPhase(string opId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT phase FROM operations WHERE op_id = $id;";
+        cmd.Parameters.AddWithValue("$id", opId);
+        return cmd.ExecuteScalar() as string ?? "UNKNOWN";
     }
 
     private string? GetCachedSha256(string versionId)

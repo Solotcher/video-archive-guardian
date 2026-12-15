@@ -12,7 +12,6 @@ public sealed record CandidateRow(string VersionId, string Path, string Decision
 /// <summary>
 /// §13 Scan control ViewModel — 읽기 전용 스캔 제어 (INV-04: 파일 작업 명령 없음).
 /// - 오류는 ErrorMessage로 표시(예외 전파 금지 — §13 안정성 우선)
-/// - 진행률은 스캔 완료 기준 단일 표시(단계별 ETA는 후속)
 /// - 격리 실행은 QuarantineViewModel(승인 경로)로 분리되어 있다.
 /// </summary>
 public sealed class ScanControlViewModel
@@ -122,51 +121,64 @@ public sealed class ResultsViewModel
 }
 
 /// <summary>
-/// §13 Quarantine ViewModel — 승인 경로를 가진 격리 제어 (INV-04·INV-05).
-/// - **승인 없이는 격리가 실행되지 않는다** — 3중 guard: 미승인 거부 / 승인 계획에 없는 항목 거부 / 대상 아닌 항목 거부
-/// - Approve: 사용자가 확인한 digest와 계획 digest가 일치할 때만 승인 — 불일치면 거부(INV-05, 표시 계획≠실제 계획)
-/// - RevokeApproval: 계획 변경 시 승인 철회
-/// - Restore: 격리 복구(안전 방향 작업 — 격리 승인과 별개, PRD §14.4)
+/// §13 Quarantine ViewModel — 승인 경로 (INV-04·INV-05·AUD-003).
+/// - Approve: DB 기록 plans.status='APPROVED' — **canonical digest 재계산 대조 후** 승인(불일치 거부).
+///   승인 상태는 메모리가 아니라 DB에 기록되어 UI 우회 실행에도 동일하게 적용된다.
+/// - 격리 실행은 SafeExecutor(스)가 수행하며 본 ViewModel은 planId·versionId 식별자만 전달한다 —
+///   외부에서 조작된 PlanItem 객체를 통한 실행은 원천적으로 불가능하다(AUD-003).
+/// - Restore: 격리 복구(안전 방향 작업).
 /// </summary>
 public sealed class QuarantineViewModel
 {
-    private PlanDraft? _approvedPlan;
+    private readonly Database _db;
 
-    public bool IsApproved => _approvedPlan is not null;
+    public QuarantineViewModel(Database db) => _db = db;
 
-    public string? ApprovedDigest => _approvedPlan?.SnapshotDigest;
-
-    public bool Approve(PlanDraft plan, string confirmedDigest)
+    public bool IsApproved(string planId)
     {
-        if (plan.SnapshotDigest != confirmedDigest)
-        {
-            return false; // 계획 digest 불일치 — 승인 거부(INV-05: 표시 계획 ≠ 실제 계획)
-        }
-        _approvedPlan = plan;
-        return true;
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT status FROM plans WHERE plan_id = $id;";
+        cmd.Parameters.AddWithValue("$id", planId);
+        return (cmd.ExecuteScalar() as string) == "APPROVED";
     }
 
-    public void RevokeApproval() => _approvedPlan = null;
-
-    public Task<QuarantineOutcome> ExecuteAsync(PlanItem item, string quarantineRoot, SafeExecutor executor, CancellationToken ct = default)
+    public bool Approve(string planId, string confirmedDigest)
     {
-        // guard 1 — 승인 없이 실행 불가 (INV-04)
-        if (_approvedPlan is null)
+        // AUD-003 — canonical digest 재계산 후 대조(불일치 시 거부), 승인을 DB에 기록한다.
+        var items = new RetentionPlanner(_db).LoadPlanItemsForDigest(planId);
+        if (items is null)
         {
-            throw new InvalidOperationException("사용자 승인 없이는 격리를 실행할 수 없습니다(INV-04).");
+            return false; // 계획 없음
         }
-        // guard 2 — 승인된 계획에 포함된 항목인지
-        if (_approvedPlan.Items.All(i => i.VersionId != item.VersionId))
+        var recomputed = RetentionPlanner.RecomputeDigest(items);
+        if (recomputed != confirmedDigest)
         {
-            throw new InvalidOperationException("승인된 계획에 없는 항목입니다.");
-        }
-        // guard 3 — 격리 대상 항목인지
-        if (item.Action != PlanItemAction.QuarantineCandidate)
-        {
-            throw new InvalidOperationException($"격리 대상 항목이 아닙니다: {item.Action}");
+            return false; // 표시된 계획 ≠ 실제 계획 — 승인 거부(INV-05)
         }
 
-        return Task.FromResult(executor.ExecuteQuarantine(_approvedPlan, item, quarantineRoot, ct));
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            UPDATE plans SET status = 'APPROVED', approved_at_utc = $t
+            WHERE plan_id = $id AND snapshot_digest = $d;
+            """;
+        cmd.Parameters.AddWithValue("$id", planId);
+        cmd.Parameters.AddWithValue("$d", confirmedDigest);
+        cmd.Parameters.AddWithValue("$t", DateTimeOffset.UtcNow.ToString("o"));
+        return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public void RevokeApproval(string planId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "UPDATE plans SET status = 'REVOKED' WHERE plan_id = $id AND status = 'APPROVED';";
+        cmd.Parameters.AddWithValue("$id", planId);
+        cmd.ExecuteNonQuery();
+    }
+
+    public Task<QuarantineOutcome> ExecuteAsync(string planId, string versionId, string quarantineRoot, SafeExecutor executor, CancellationToken ct = default)
+    {
+        // 승인 검증은 SafeExecutor 내부(DB 기반)에서도 수행된다 — UI 우회 실행에도 동일 적용(AUD-003).
+        return Task.FromResult(executor.ExecuteQuarantine(planId, versionId, quarantineRoot, ct));
     }
 
     public Task<string> RestoreAsync(string quarantineId, Recovery recovery)
