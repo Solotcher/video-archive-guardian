@@ -14,9 +14,9 @@ public class CoverageVerifierTests
         => timesA.Select(t => new TemporalHit(t, t, 0)).ToList();
 
     [Fact]
-    public void 연속_히트는_verified_합집합을_만들고_잔여는_unknown이다()
+    public void 연속_히트는_candidate_합집합을_만들고_잔여는_unknown이다()
     {
-        // 히트 간격 2s ≤ maxGap 2s → 연결, 커버 [0..10s)
+        // 히트 간격 2s ≤ maxGap 2s → 연결, 커버 [0..8s) (히트 시각 기준 보수적 하한)
         var verifier = new CoverageVerifier();
         var verification = verifier.Verify(
             [Segment(0, 10 * Us)],
@@ -24,9 +24,8 @@ public class CoverageVerifierTests
             totalLengthUs: 20 * Us,
             maxGapUs: 2 * Us);
 
-        var verified = Assert.Single(verification.VerifiedIntervals);
-        // 경계는 히트 시각 기준 보수적 하한 — 마지막 히트 8s까지만(세그먼트 끝 10s로 확장하지 않음)
-        Assert.Equal((0, 8 * Us), (verified.StartUs, verified.EndUs));
+        var candidate = Assert.Single(verification.CandidateIntervals);
+        Assert.Equal((0, 8 * Us), (candidate.StartUs, candidate.EndUs));
 
         var unknown = Assert.Single(verification.UnknownIntervals);
         Assert.Equal((8 * Us, 20 * Us), (unknown.StartUs, unknown.EndUs));
@@ -44,10 +43,7 @@ public class CoverageVerifierTests
             totalLengthUs: 20 * Us,
             maxGapUs: 2 * Us);
 
-        // Verified: [0..3s) (마지막 히트에 maxGap 절반 확장 없이 히트 시각 기준 보수적 하한)
-        // 히트 0s,2s 연결 → [0..2s]; 14s 단독 → [14..14s) 빈 구간(제외)
-        Assert.Contains(verification.VerifiedIntervals, v => v.StartUs == 0 && v.EndUs == 2 * Us);
-        // Unknown: [2s..14s)와 [14s..20s)가 하나로 병합되거나 분리되어 전체 잔여를 덮는다
+        Assert.Contains(verification.CandidateIntervals, v => v.StartUs == 0 && v.EndUs == 2 * Us);
         var unknownTotal = verification.UnknownIntervals.Sum(u => u.LengthUs);
         Assert.Equal(18 * Us, unknownTotal);
         Assert.Equal(0.1, verification.CoverageRatio!.Value, precision: 5);
@@ -59,7 +55,7 @@ public class CoverageVerifierTests
         var verifier = new CoverageVerifier();
         var verification = verifier.Verify([], [], totalLengthUs: 10 * Us, maxGapUs: 2 * Us);
 
-        Assert.Empty(verification.VerifiedIntervals);
+        Assert.Empty(verification.CandidateIntervals);
         var unknown = Assert.Single(verification.UnknownIntervals);
         Assert.Equal((0, 10 * Us), (unknown.StartUs, unknown.EndUs));
         Assert.Equal(0.0, verification.CoverageRatio);
@@ -74,7 +70,7 @@ public class CoverageVerifierTests
     }
 
     [Fact]
-    public void partition은_완결된다_verified와_unknown의_합이_전체이고_겹침이_없다()
+    public void partition은_완결된다_candidate와_unknown의_합이_전체이고_겹침이_없다()
     {
         var verifier = new CoverageVerifier();
         var verification = verifier.Verify(
@@ -83,12 +79,11 @@ public class CoverageVerifierTests
             totalLengthUs: 15 * Us,
             maxGapUs: 2 * Us);
 
-        var verifiedTotal = verification.VerifiedIntervals.Sum(v => v.LengthUs);
+        var candidateTotal = verification.CandidateIntervals.Sum(v => v.LengthUs);
         var unknownTotal = verification.UnknownIntervals.Sum(u => u.LengthUs);
-        Assert.Equal(15 * Us, verifiedTotal + unknownTotal); // 누수 없음 — INV-01
+        Assert.Equal(15 * Us, candidateTotal + unknownTotal); // 누수 없음 — INV-01
 
-        // 겹침 없음 확인
-        foreach (var v in verification.VerifiedIntervals)
+        foreach (var v in verification.CandidateIntervals)
         {
             Assert.DoesNotContain(verification.UnknownIntervals,
                 u => v.StartUs < u.EndUs && u.StartUs < v.EndUs);
@@ -98,7 +93,6 @@ public class CoverageVerifierTests
     [Fact]
     public void 경계는_히트_시각_기준_보수적_하한이다()
     {
-        // 히트 0s, 2s → 연결 [0..2s). 히트 간 구간(2s~)을 검증됨으로 확장하지 않는다.
         var verifier = new CoverageVerifier();
         var verification = verifier.Verify(
             [Segment(0, 10 * Us)],
@@ -106,8 +100,8 @@ public class CoverageVerifierTests
             totalLengthUs: 10 * Us,
             maxGapUs: 2 * Us);
 
-        var verified = Assert.Single(verification.VerifiedIntervals);
-        Assert.Equal(2 * Us, verified.EndUs); // 마지막 히트 시각까지만 — 보수적 하한
+        var candidate = Assert.Single(verification.CandidateIntervals);
+        Assert.Equal(2 * Us, candidate.EndUs); // 마지막 히트 시각까지만 — 보수적 하한
     }
 }
 

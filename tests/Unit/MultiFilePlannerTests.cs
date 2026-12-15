@@ -8,15 +8,23 @@ public class MultiFilePlannerTests
     private const long Us = 1_000_000;
 
     private static CoverageVerification FullCoverage(long totalUs) =>
-        new(VerifiedIntervals: [new Interval(0, totalUs)], UnknownIntervals: [], totalUs, 1.0);
+        new(CandidateIntervals: [new Interval(0, totalUs)],
+            VerifiedIntervals: [new Interval(0, totalUs)], // AUD-006 — 정밀 검증 완료 가정(플래너 관점)
+            UniqueObservedIntervals: [],
+            UnknownIntervals: [],
+            totalUs, 1.0);
 
     private static CoverageVerification PartialCoverage(long totalUs, double ratio) =>
-        new(VerifiedIntervals: [new Interval(0, (long)(totalUs * ratio))],
+        new(CandidateIntervals: [new Interval(0, (long)(totalUs * ratio))],
+            VerifiedIntervals: [],
+            UniqueObservedIntervals: [],
             UnknownIntervals: [],
             totalUs, ratio);
 
     private static CoverageVerification CoverageWithUnknown(long totalUs, double ratio) =>
-        new(VerifiedIntervals: [new Interval(0, (long)(totalUs * ratio))],
+        new(CandidateIntervals: [new Interval(0, (long)(totalUs * ratio))],
+            VerifiedIntervals: [],
+            UniqueObservedIntervals: [],
             UnknownIntervals: [new Interval((long)(totalUs * ratio), totalUs)],
             totalUs, ratio);
 

@@ -2,18 +2,29 @@ using Archive.Domain;
 
 namespace Archive.Application;
 
+/// <summary>
+/// AUD-006 — 커버리지 4종 분리 (PRD §8.2, 감사 요구):
+/// - Candidate: 히트 뒷받침 **후보 일치 구간**(경계 미정밀)
+/// - Verified: **정밀 검증 완료 구간** — 경계 재검증(L6 후속) 미수행 시 빈 목록이 정직한 표현이다
+/// - UniqueObserved: 불일치가 **검증된** 구간 — 본 단계에서 불일치 검증을 수행하지 않으므로 빈 목록.
+///   미분석 구간을 고유 구간 없음으로 판정하지 않는다(INV-01 보수 정책).
+/// - Unknown: 나머지 전부 — 미분석(INV-01: Unknown은 누수 없이 유지)
+/// </summary>
 public sealed record CoverageVerification(
+    IReadOnlyList<Interval> CandidateIntervals,
     IReadOnlyList<Interval> VerifiedIntervals,
+    IReadOnlyList<Interval> UniqueObservedIntervals,
     IReadOnlyList<Interval> UnknownIntervals,
     long TotalLengthUs,
     double? CoverageRatio);
 
 /// <summary>
-/// M11 CoverageVerifier — 정렬 가설을 시간축 커버리지 partition으로 확정한다 (PRD §8.2, INV-01).
-/// - Verified ∪ Unknown = 전체 길이(누수 없음), Unknown은 0초로 반올림하지 않는다(INV-01).
-/// - 히트 사이는 **maxGap 이내일 때만** 연결한다 — "짧은 gap 자동 무시 금지", 초과 간격은 Unknown 분리.
-/// - 경계는 히트 시각 기준 **보수적 하한**이다(경계 정밀화는 후속 과제).
-/// - CoverageRatio: verified 합집합/total — total=0이면 null(측정 불가, 0이 아님).
+/// M11 CoverageVerifier — 정렬 세그먼트에 속하는 inlier 히트만을 근거로 커버리지를 산출한다.
+/// - 히트 필터: tA ∈ [AStart..AEnd] && |tB − tA − OffsetUs| ≤ offsetTolerance — 세그먼트 밖·
+///   오프셋 불일치 히트는 제외(간격이 짧다는 이유만으로 verified 확정 금지 — 감사 AUD-006).
+/// - B 시각 단조성: 세그먼트 내 tB가 감소하는(역행) 히트는 제외(반복·충돌 방어).
+/// - 범위 클리핑: totalLengthUs 밖 히트는 제외하고 구간은 total 내로 제한한다.
+/// - maxGap 연결 정책: 세그먼트 내 인접 히트 간격 ≤ maxGap일 때만 연결한다.
 /// </summary>
 public sealed class CoverageVerifier
 {
@@ -21,12 +32,39 @@ public sealed class CoverageVerifier
         IReadOnlyList<AlignedSegment> segments,
         IReadOnlyList<TemporalHit> hits,
         long totalLengthUs,
-        long maxGapUs = 2_000_000)
+        long maxGapUs = 2_000_000,
+        long offsetToleranceUs = 500_000)
     {
-        // 세그먼트 순서와 무관하게 히트를 시간순으로 순회 — 인접 간격이 maxGap 이내일 때만 연결한다.
-        var ordered = hits.Select(h => h.TimeAUs).Distinct().OrderBy(t => t).ToList();
+        // 세그먼트에 속하는 inlier 히트만 수용(AUD-006 — segments 실사용)
+        var inliers = new List<TemporalHit>();
+        foreach (var h in hits)
+        {
+            if (h.TimeAUs < 0 || h.TimeAUs >= totalLengthUs)
+            {
+                continue; // 실제 길이 밖 — 클리핑 대상 제외
+            }
+            var belongs = segments.Any(s =>
+                h.TimeAUs >= s.AStartUs && h.TimeAUs <= s.AEndUs
+                && Math.Abs(h.TimeBUs - h.TimeAUs - s.OffsetUs) <= offsetToleranceUs);
+            if (belongs)
+            {
+                inliers.Add(h);
+            }
+        }
 
-        var verified = new List<Interval>();
+        // 세그먼트 내 B 시각 단조성 검사 — 역행 히트 제외(반복·충돌 방어)
+        var monotonic = new List<TemporalHit>();
+        foreach (var group in inliers.OrderBy(h => h.TimeAUs))
+        {
+            if (monotonic.Count == 0 || group.TimeBUs >= monotonic[^1].TimeBUs)
+            {
+                monotonic.Add(group);
+            }
+        }
+
+        // 세그먼트 내 히트만으로 연결 구간 생성(기존 maxGap 정책 — 세그먼트 내 히트에 한정)
+        var ordered = monotonic.Select(h => h.TimeAUs).Distinct().OrderBy(t => t).ToList();
+        var candidate = new List<Interval>();
         long? runStart = null;
         long runLast = 0;
 
@@ -40,13 +78,13 @@ public sealed class CoverageVerifier
             }
             if (t - runLast <= maxGapUs)
             {
-                runLast = t; // 밀도 충분 — 연결
+                runLast = t;
             }
             else
             {
                 if (runLast > runStart)
                 {
-                    verified.Add(new Interval(runStart.Value, runLast));
+                    candidate.Add(new Interval(runStart.Value, runLast));
                 }
                 runStart = t;
                 runLast = t;
@@ -54,24 +92,26 @@ public sealed class CoverageVerifier
         }
         if (runStart is not null && runLast > runStart)
         {
-            verified.Add(new Interval(runStart.Value, runLast));
+            candidate.Add(new Interval(runStart.Value, runLast));
         }
 
-        var verifiedSet = IntervalSet.From(verified);
+        var candidateSet = IntervalSet.From(candidate);
         var fullSet = totalLengthUs > 0
             ? IntervalSet.From([new Interval(0, totalLengthUs)])
             : IntervalSet.Empty;
-        var unknownSet = fullSet.Difference(verifiedSet);
+        var unknownSet = fullSet.Difference(candidateSet);
 
         double? ratio = totalLengthUs > 0
-            ? (double)verifiedSet.TotalLengthUs / totalLengthUs
+            ? Math.Clamp((double)candidateSet.TotalLengthUs / totalLengthUs, 0.0, 1.0)
             : null;
 
         return new CoverageVerification(
-            verifiedSet.Intervals,
-            unknownSet.Intervals,
-            totalLengthUs,
-            ratio);
+            CandidateIntervals: candidateSet.Intervals,
+            VerifiedIntervals: [],  // 정밀 검증(경계 재검증) 미수행 — 빈 목록이 정직한 표현
+            UniqueObservedIntervals: [], // 불일치 검증 미수행 — 미분석을 고유로 판정 금지(INV-01)
+            UnknownIntervals: unknownSet.Intervals,
+            TotalLengthUs: totalLengthUs,
+            CoverageRatio: ratio);
     }
 }
 
@@ -125,7 +165,6 @@ public sealed class TrackVerifier
             return TrackPresence.Different;
         }
 
-        // 속성 비교 — 미확인 속성이 있으면 Unknown (fail closed)
         bool anyUnknown = false;
         for (int i = 0; i < inA.Count; i++)
         {
@@ -146,7 +185,6 @@ public sealed class TrackVerifier
 
     private static (TrackInfo A, TrackInfo B) SortStable(TrackInfo a, TrackInfo b)
     {
-        // 쌍 대응은 안정적으로: 코덱 기준 정렬(가능 시), 아니면 원순서
         if (a.Codec != null && b.Codec != null && string.CompareOrdinal(a.Codec, b.Codec) > 0)
         {
             return (b, a);
