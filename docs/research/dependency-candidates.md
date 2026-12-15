@@ -13,7 +13,7 @@
 | vPDQ | 클립/구간 매칭 | BSD-3-Clause | **Python 바인딩 Windows 미지원** → C++ 직접 빌드 또는 VAG 자체 시간 정렬로 대체 | 문서 확인 (경로 제한) | TASK-004 |
 | TMK+PDQF | 전체 영상 고정 지문 | BSD-3-Clause | 클립 매칭 부적합(공식 비교표) → 동일 길이 보조로만 | 문서 확인 | TASK-004 |
 | Chromaprint (+fpcalc) | 오디오 지문 | **LGPL 2.1** (소스 MIT + FFmpeg 부분; FFTW3 빌드 시 GPL → FFmpeg 기반 빌드만 사용) | **v1.6.2 (2026-10-15)**; fpcalc `-raw` 존재, `-length` 기본 120초, 완전 오프라인 | 문서 확인 | TASK-004 / T002 PoC |
-| audfprint | 오디오 랜드마크 매칭 | 미확인 | 미확인 | 미검증 | TASK-004 |
+| audfprint | 오디오 랜드마크 매칭 | **MIT** (원문 확인 2026-12-15, Dan Ellis/Columbia/Google) | Python 구현, 유지보수 낮음 — 알고리즘 참조로 활용 | 문서 확인 (우선순위 낮음) | TASK-004 |
 | SQLite + Microsoft.Data.Sqlite | 메타데이터·증거 저장 | SQLite public domain / MIT | PRD 기록 (미확인) | 미검증 | TASK-005 ADR |
 | FAISS (CPU binary index) | 대용량 후보 인덱스 (선택) | MIT | PRD 기록 (미확인) | 미검증 | TASK-004 |
 | VMAF (FFmpeg 통합) | 참조 품질 평가 | BSD+Patent | **로컬 ffmpeg 9.0.1에 libvmaf 활성 확인** | 문서 확인 | TASK-004 |

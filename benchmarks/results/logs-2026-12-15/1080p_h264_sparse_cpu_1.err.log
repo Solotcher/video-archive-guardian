@@ -1,0 +1,20 @@
+Input #0, matroska,webm, from '<REPO>\benchmarks\data\1080p_h264.mkv':
+  Metadata:
+    ENCODER         : Lavf63.1.101
+  Duration: 00:01:00.00, start: 0.000000, bitrate: 8410 kb/s
+  Stream #0:0: Video: h264 (High), yuv420p(tv, progressive), 1920x1080 [SAR 1:1 DAR 16:9], 30 fps, 30 tbr, 1k tbn
+    Metadata:
+      ENCODER         : Lavc63.1.101 libx264
+      DURATION        : 00:01:00.000000000
+Stream mapping:
+  Stream #0:0 -> #0:0 (h264 (native) -> wrapped_avframe (native))
+Press [q] to stop, [?] for help
+Output #0, null, to 'pipe:':
+  Metadata:
+    encoder         : Lavf63.1.101
+  Stream #0:0: Video: wrapped_avframe, yuv420p(tv, progressive), 1920x1080 [SAR 1:1 DAR 16:9], q=2-31, 200 kb/s, 30 fps, 30 tbn
+    Metadata:
+      encoder         : Lavc63.1.101 wrapped_avframe
+      DURATION        : 00:01:00.000000000
+frame=    6 fps=0.0 q=-0.0 size=N/A time=00:00:25.03 bitrate=N/A speed=49.1x elapsed=0:00:00.51    frame=   11 fps= 11 q=-0.0 size=N/A time=00:00:50.03 bitrate=N/A speed=  49x elapsed=0:00:01.02    [out#0/null @ 000001c66a2a2a40] video:5KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+frame=   12 fps= 10 q=-0.0 Lsize=N/A time=00:00:55.03 bitrate=N/A speed=46.2x elapsed=0:00:01.19    

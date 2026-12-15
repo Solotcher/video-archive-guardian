@@ -1,0 +1,20 @@
+Input #0, matroska,webm, from '<REPO>\benchmarks\data\720p_av1.mkv':
+  Metadata:
+    ENCODER         : Lavf63.1.101
+  Duration: 00:01:00.00, start: 0.000000, bitrate: 5936 kb/s
+  Stream #0:0: Video: av1 (libdav1d) (Main), yuv420p(tv, progressive), 1280x720 [SAR 1:1 DAR 16:9], 30 fps, 30 tbr, 1k tbn
+    Metadata:
+      ENCODER         : Lavc63.1.101 libsvtav1
+      DURATION        : 00:01:00.000000000
+Stream mapping:
+  Stream #0:0 -> #0:0 (av1 (libdav1d) -> wrapped_avframe (native))
+Press [q] to stop, [?] for help
+Output #0, null, to 'pipe:':
+  Metadata:
+    encoder         : Lavf63.1.101
+  Stream #0:0: Video: wrapped_avframe, yuv420p(tv, progressive), 1280x720 [SAR 1:1 DAR 16:9], q=2-31, 200 kb/s, 30 fps, 30 tbn
+    Metadata:
+      encoder         : Lavc63.1.101 wrapped_avframe
+      DURATION        : 00:01:00.000000000
+frame=  455 fps=0.0 q=-0.0 size=N/A time=00:00:15.16 bitrate=N/A speed=30.2x elapsed=0:00:00.50    frame=  983 fps=967 q=-0.0 size=N/A time=00:00:32.76 bitrate=N/A speed=32.2x elapsed=0:00:01.01    frame= 1490 fps=973 q=-0.0 size=N/A time=00:00:49.66 bitrate=N/A speed=32.4x elapsed=0:00:01.53    [out#0/null @ 000001e296190ac0] video:745KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+frame= 1800 fps=973 q=-0.0 Lsize=N/A time=00:01:00.00 bitrate=N/A speed=32.4x elapsed=0:00:01.84    

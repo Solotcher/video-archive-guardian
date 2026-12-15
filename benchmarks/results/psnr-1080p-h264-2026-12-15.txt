@@ -1,0 +1,8 @@
+
+Input #0, image2, from '<REPO>\benchmarks\data\psnr_cpu\f%03d.png':
+Input #1, image2, from '<REPO>\benchmarks\data\psnr_gpu\f%03d.png':
+  Stream #0:0 (png) -> psnr
+  Stream #1:0 (png) -> psnr
+  psnr:default -> Stream #0:0 (wrapped_avframe)
+[Parsed_psnr_0 @ 000002763c360ec0] PSNR r:36.805491 g:40.971076 b:37.166797 average:37.953035 min:37.094962 max:39.161418
+

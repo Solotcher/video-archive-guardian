@@ -1,0 +1,20 @@
+Input #0, matroska,webm, from '<REPO>\benchmarks\data\1080p_hevc.mkv':
+  Metadata:
+    ENCODER         : Lavf63.1.101
+  Duration: 00:01:00.00, start: 0.000000, bitrate: 10127 kb/s
+  Stream #0:0: Video: hevc (Main), yuv420p(tv, progressive), 1920x1080 [SAR 1:1 DAR 16:9], 30 fps, 30 tbr, 1k tbn
+    Metadata:
+      ENCODER         : Lavc63.1.101 libx265
+      DURATION        : 00:01:00.000000000
+Stream mapping:
+  Stream #0:0 -> #0:0 (hevc (native) -> wrapped_avframe (native))
+Press [q] to stop, [?] for help
+Output #0, null, to 'pipe:':
+  Metadata:
+    encoder         : Lavf63.1.101
+  Stream #0:0: Video: wrapped_avframe, yuv420p(tv, progressive), 1920x1080 [SAR 1:1 DAR 16:9], q=2-31, 200 kb/s, 30 fps, 30 tbn
+    Metadata:
+      encoder         : Lavc63.1.101 wrapped_avframe
+      DURATION        : 00:01:00.000000000
+frame=    2 fps=0.0 q=-0.0 size=N/A time=00:00:05.03 bitrate=N/A speed=  10x elapsed=0:00:00.50    frame=    4 fps=3.9 q=-0.0 size=N/A time=00:00:15.03 bitrate=N/A speed=14.8x elapsed=0:00:01.01    frame=    5 fps=3.3 q=-0.0 size=N/A time=00:00:20.03 bitrate=N/A speed=13.1x elapsed=0:00:01.53    frame=    7 fps=3.4 q=-0.0 size=N/A time=00:00:30.03 bitrate=N/A speed=14.7x elapsed=0:00:02.04    frame=    9 fps=3.5 q=-0.0 size=N/A time=00:00:40.03 bitrate=N/A speed=15.6x elapsed=0:00:02.56    frame=   11 fps=3.6 q=-0.0 size=N/A time=00:00:50.03 bitrate=N/A speed=16.2x elapsed=0:00:03.07    frame=   12 fps=3.3 q=-0.0 size=N/A time=00:00:55.03 bitrate=N/A speed=15.3x elapsed=0:00:03.59    [out#0/null @ 0000014c9ba20740] video:5KiB audio:0KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+frame=   12 fps=3.3 q=-0.0 Lsize=N/A time=00:00:55.03 bitrate=N/A speed=  15x elapsed=0:00:03.67    
