@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: AUD-009 (next.md — 복구 저널·장애 대응)
-state: IN_PROGRESS (감사 보완 STEP 02 — AUD-008 완료)
+active_task: GATE A (next.md — P0 전체 회귀 테스트 및 독립 검수)
+state: IN_PROGRESS (감사 보완 STEP 03 — AUD-009 완료, GATE A 진입)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-030 — AUD-008 커밋)
-last_completed_task: AUD-008 — QualityVerdict.Unknown 추가(빈 목록=Unknown fail closed), NaN·Infinity·무효 margin Unknown 차원 처리+판정 제외, UnknownDimensions 실측 카운트 — TDD(RED 3/5 재현→GREEN), 테스트 191개 전부 통과
-changed_files: src/Archive.Application/QualityMetrics.cs, tests/Unit/Aud008QualityTests.cs, docs/audit/AUDIT-001.md, docs/STATUS.md
+checkpoint_commit: (CP-031 — AUD-009 커밋)
+last_completed_task: AUD-009 — Recovery.Restore에 사전 저널(RESTORE_PREPARED) 기록, 복구 전 해시 검증, 이동 후 원본 저널 phase RESTORED 갱신, 멱등 재개(RESTORED 재호출 시 현재 위치 검증 반환), fail closed — TDD(RED 3/4 재현→GREEN), 테스트 195개 전부 통과
+changed_files: src/Archive.Application/Recovery.cs, tests/Unit/Aud009RecoveryTests.cs, docs/audit/AUDIT-001.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: AUD-009 착수 — 복구 저널·장애 대응(복구 사전 저널, 이동 후 해시 재검증, 멱등 복구, COMMITTED↔상태 크래시 처리 — TDD 재현 테스트 선행)
-next_task: AUD-009 → GATE A (P0 전체 회귀 + 독립 검수 + 최종 보고) — AUD-007 완료(CP-029)
+resume_from_exact_step: GATE A — P0 전체 회귀 테스트 완료(195/195) 후 독립 검수 요청 및 사용자 보고
+next_task: GATE A 통과 시 STEP 04(P1 AUD-010~012) — **사용자 검토 후 진입** — AUD-007 완료(CP-029)
 ```
 
 ## Phase 0 진행 현황
