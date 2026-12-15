@@ -1,0 +1,11 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Archive.Desktop.MainWindow"
+        Title="Video Archive Guardian — 읽기 전용 분석"
+        Width="900" Height="600">
+    <Grid Margin="12" RowDefinitions="Auto,*,Auto">
+        <TextBlock Grid.Row="0" Text="읽기 전용 분석 모드 — 파일 작업 없음 (INV-04)" FontWeight="Bold" Margin="0,0,0,8" />
+        <ListBox Grid.Row="1" x:Name="ResultsList" />
+        <TextBlock Grid.Row="2" Text="Phase 1 — 격리/삭제 UI는 별도 승인 후 제공됩니다 (T061)" Margin="0,8,0,0" />
+    </Grid>
+</Window>

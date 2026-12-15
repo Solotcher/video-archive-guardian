@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: T060 (PRD — Avalonia UI/progress/results/timeline)
-state: IN_PROGRESS (Phase 1 — T053 완료, TDD)
+active_task: T061 (PRD — quarantine UI/restore, compare preview)
+state: IN_PROGRESS (Phase 1 — T060 완료, TDD)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-021 — T053 MultiFilePlanner 커밋)
-last_completed_task: T053 — MultiFilePlanner(§10.3.4 게이트: Unknown→Hold, partial→Conflict, 고유트랙→Conflict, 품질 null→Hold, SuperiorB/Tie→격리 후보, 트레이드오프→Conflict) + 2단계 패싱 연쇄 금지(INV-03) — TDD(RED 9/9→GREEN), 테스트 125개 전부 통과(실패 0)
-changed_files: src/Archive.Application/MultiFilePlanner.cs, tests/Unit/MultiFilePlannerTests.cs, docs/tasks/T053-MultiFilePlan.md, docs/STATUS.md
+checkpoint_commit: (CP-022 — T060 UI 커밋)
+last_completed_task: T060 — src/Archive.Desktop 신설(Avalonia 12.2.1 고정, XAML 컴파일 성공), ScanControlViewModel(읽기 전용 고지 INV-04, 루트 유효성, 스캔 진행률)·ResultsViewModel(필터, 한글 매핑) 순수 C# TDD(RED 8/8→GREEN), 테스트 133개 전부 통과(실패 0)
+changed_files: src/Archive.Desktop/*, tests/Unit/UiViewModelTests.cs, VAG.sln, third_party/DEPENDENCIES.md, docs/tasks/T060-UI.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: T060 착수 — Avalonia UI(음, src/Archive.Desktop 신설, read-only default, 진행률·결과·타임라인, §13·M16) — GUI 프레임워크는 ADR-0002(Avalonia MIT)
-next_task: T060 → T061 (quarantine UI/restore, compare preview)
+resume_from_exact_step: T061 착수 — quarantine UI/restore + compare preview (approval and end-to-end, T030 SafeExecutor 연계, 드라이런 후 승인 경로)
+next_task: T061 → T070 (large corpus benchmark/stress)
 ```
 
 ## Phase 0 진행 현황

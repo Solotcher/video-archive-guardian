@@ -25,7 +25,7 @@
 
 | 라이브러리 | 용도 | 라이선스 | 상태 |
 |---|---|---|---|
-| Avalonia | GUI (ADR-0002) | MIT | 미정 (T060) |
+| Avalonia | GUI (ADR-0002) | MIT | **12.2.1 고정** (+Avalonia.Desktop·Avalonia.Themes.Fluent 12.2.1, T060 2026-12-15) |
 | Microsoft.Data.Sqlite | 저장 (ADR-0004) | MIT | **11.0.1 고정** (T011, 2026-12-15) |
 | xUnit (+ runner) | 테스트 | Apache-2.0 | 미정 (T010) |
 
