@@ -3,7 +3,7 @@ namespace Archive.Storage;
 /// <summary>PRD §12.1 논리 스키마 DDL. 시간은 ISO-8601 UTC 문자열, 구간·바이트는 64비트 정수.</summary>
 public static class DatabaseSchema
 {
-    /// <summary>버전 1 스키마. 문장은 멱등(CREATE TABLE IF NOT EXISTS).</summary>
+    /// <summary>버전 1 스키마. 문장은 멱등(CREATE TABLE IF NOT EXISTS). GA-003 v2 마이그레이션: plans.destination_root 추가.</summary>
     public static readonly string[] StatementsV1 =
     [
         """

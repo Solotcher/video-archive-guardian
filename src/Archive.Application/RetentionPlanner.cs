@@ -165,6 +165,15 @@ public sealed class RetentionPlanner
     private static PlanItem Item(PlanMember m, PlanItemAction action, string reason) =>
         new(m.VersionId, m.FileId, action, reason, m.OriginalPath, m.ProtectedRoot, m.BackupRole);
 
+    /// <summary>GA-003 — 버전의 sha256 캐시 조회(계획 기록용).</summary>
+    private string? GetShaOf(string versionId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT sha256 FROM file_versions WHERE version_id = $id AND sha256 IS NOT NULL;";
+        cmd.Parameters.AddWithValue("$id", versionId);
+        return cmd.ExecuteScalar() as string;
+    }
+
     /// <summary>
     /// GA-001 — 계획 저장 시 격이 후보별 keeper 의존 관계(dependencies)를 plan_dependencies에 기록한다.
     /// reserve_state에 MinCopies·보존 예약 정보를 함께 기록해 실행 직전 재확인에 사용한다.
@@ -193,13 +202,18 @@ public sealed class RetentionPlanner
             using var cmd = _db.Connection.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = """
-                INSERT INTO plan_items(plan_id, candidate_version, action, reason_code, state)
-                VALUES ($p, $v, $a, $rc, 'PROPOSED');
+                INSERT INTO plan_items(plan_id, candidate_version, action, reason_code, state,
+                    expected_path, expected_id, expected_hash)
+                VALUES ($p, $v, $a, $rc, 'PROPOSED', $ep, $ei, $eh);
                 """;
             cmd.Parameters.AddWithValue("$p", planId);
             cmd.Parameters.AddWithValue("$v", item.VersionId);
             cmd.Parameters.AddWithValue("$a", item.Action.ToString().ToUpperInvariant());
             cmd.Parameters.AddWithValue("$rc", item.ReasonCode);
+            cmd.Parameters.AddWithValue("$ep", item.OriginalPath);
+            cmd.Parameters.AddWithValue("$ei", item.FileId);
+            var sha = GetShaOf(item.VersionId);
+            cmd.Parameters.AddWithValue("$eh", (object?)sha ?? DBNull.Value);
             cmd.ExecuteNonQuery();
 
             using var last = _db.Connection.CreateCommand();

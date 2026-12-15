@@ -42,7 +42,7 @@ public class Aud004VolumeTests : IDisposable
     }
 
     /// <summary>동일 내용 2파일 → 스캔 → 후보 → 계획 → 승인(DB APPROVED) — planId·후보 경로 반환</summary>
-    private (Database Db, string PlanId, string CandidatePath) Prepare()
+    private (Database Db, string PlanId, string CandidatePath) Prepare(string? destinationRoot = null)
     {
         var db = NewDb();
         File.WriteAllBytes(Path.Combine(_root, "file_a.mkv"), new byte[] { 1, 2, 3 });
@@ -53,7 +53,7 @@ public class Aud004VolumeTests : IDisposable
         new ExactCandidateFinder(db).FindCandidates();
         var plan = new RetentionPlanner(db).CreateExactDryRunPlan();
         var vm = new QuarantineViewModel(db);
-        Assert.True(vm.Approve(plan.PlanId, plan.SnapshotDigest));
+        Assert.True(vm.Approve(plan.PlanId, plan.SnapshotDigest, destinationRoot ?? _destRoot));
         return (db, plan.PlanId, Path.Combine(_root, "file_b.mkv"));
     }
 
@@ -114,7 +114,7 @@ public class Aud004VolumeTests : IDisposable
     [Fact]
     public void AUD004_격이_루트가_스캔_루트_하위면_거부된다()
     {
-        var (db, planId, candidatePath) = Prepare();
+        var (db, planId, candidatePath) = Prepare(Path.Combine(_root, "quarantine-inside"));
         var executor = new SafeExecutor(db, volumeResolver: CrossResolver, freeSpaceResolver: _ => long.MaxValue);
         var insideQuarantine = Path.Combine(_root, "quarantine-inside");
 
@@ -172,7 +172,7 @@ public class Aud004VolumeTests : IDisposable
         new ExactCandidateFinder(db).FindCandidates();
         var plan = new RetentionPlanner(db).CreateExactDryRunPlan();
         var vm = new QuarantineViewModel(db);
-        Assert.True(vm.Approve(plan.PlanId, plan.SnapshotDigest));
+        Assert.True(vm.Approve(plan.PlanId, plan.SnapshotDigest, _destRoot));
 
         var executor = new SafeExecutor(db); // 기본 resolver(NativeFileId)
         var outcome = executor.ExecuteQuarantine(plan.PlanId,

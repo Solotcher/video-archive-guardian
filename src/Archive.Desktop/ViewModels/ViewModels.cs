@@ -1,5 +1,6 @@
 using Archive.Application;
 using Archive.Storage;
+using System.IO;
 
 namespace Archive.Desktop.ViewModels;
 
@@ -142,9 +143,9 @@ public sealed class QuarantineViewModel
         return (cmd.ExecuteScalar() as string) == "APPROVED";
     }
 
-    public bool Approve(string planId, string confirmedDigest)
+    public bool Approve(string planId, string confirmedDigest, string destinationRoot)
     {
-        // AUD-003 — canonical digest 재계산 후 대조(불일치 시 거부), 승인을 DB에 기록한다.
+        // AUD-003/GA-003 — canonical digest 재계산 후 대조(불일치 시 거부), 승인을 DB에 기록한다.
         var items = new RetentionPlanner(_db).LoadPlanItemsForDigest(planId);
         if (items is null)
         {
@@ -158,13 +159,26 @@ public sealed class QuarantineViewModel
 
         using var cmd = _db.Connection.CreateCommand();
         cmd.CommandText = """
-            UPDATE plans SET status = 'APPROVED', approved_at_utc = $t
+            UPDATE plans SET status = 'APPROVED', approved_at_utc = $t,
+                expires_at_utc = $exp, destination_root = $dest,
+                snapshot_digest = $approval
             WHERE plan_id = $id AND snapshot_digest = $d;
             """;
         cmd.Parameters.AddWithValue("$id", planId);
         cmd.Parameters.AddWithValue("$d", confirmedDigest);
         cmd.Parameters.AddWithValue("$t", DateTimeOffset.UtcNow.ToString("o"));
-        return cmd.ExecuteNonQuery() > 0;
+        cmd.Parameters.AddWithValue("$exp", DateTimeOffset.UtcNow.AddHours(24).ToString("o")); // 승인 만료 — 24시간(PRD §10.3.6 승인 digest 정책)
+        cmd.Parameters.AddWithValue("$dest", Path.GetFullPath(destinationRoot).ToLowerInvariant());
+        cmd.Parameters.AddWithValue("$approval", PlanGate.RecomputeApprovalSnapshot(_db, planId, destinationRoot));
+        cmd.ExecuteNonQuery();
+
+        // GA-003 — KEEP 항목은 유지 결정이 즉시 확정이므로 승인 시 EXECUTED로 마킹한다
+        // (PROPOSED 잔존으로 계획이 영구 APPROVED에 남는 것을 방지).
+        using var keep = _db.Connection.CreateCommand();
+        keep.CommandText = "UPDATE plan_items SET state = 'EXECUTED' WHERE plan_id = $p AND action = 'KEEP';";
+        keep.Parameters.AddWithValue("$p", planId);
+        keep.ExecuteNonQuery();
+        return true;
     }
 
     public void RevokeApproval(string planId)

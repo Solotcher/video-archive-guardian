@@ -36,14 +36,14 @@ public sealed class SafeExecutor
 
     public QuarantineOutcome ExecuteQuarantine(string planId, string versionId, string quarantineRoot, CancellationToken ct = default)
     {
-        Directory.CreateDirectory(quarantineRoot);
-
+        // GA-003 — 격이 디렉터리 생성은 모든 게이트 통과 후로 지연(미승인 상태에서 파일시스템 변경 금지).
         // ---- AUD-003 게이트: 승인·항목·digest·중복·protected·기대 해시 ----
         var storedDigest = _gate.RequireApproved(planId);
         var (itemId, _) = _gate.RequireExecutableCandidate(planId, versionId);
-        _gate.VerifyDigest(planId, storedDigest);
+        _gate.VerifyApprovalSnapshot(planId, storedDigest, quarantineRoot);
         _gate.RequireNotExecuted(planId, versionId);
         var evidence = _gate.LoadEvidence(versionId);
+        _gate.VerifyExpectedState(planId, versionId, evidence);
 
         // ---- AUD-004 게이트: 볼륨 일련번호 기반 same-volume 검증 + 격이 루트 재유입 방지 ----
         _volumeGate.RequireSameVolume(evidence.OriginalPath, quarantineRoot);
@@ -55,6 +55,9 @@ public sealed class SafeExecutor
         {
             throw new InvalidOperationException("keeper 의존 관계가 없어 실행할 수 없습니다(GA-001 fail closed).");
         }
+
+        // 모든 게이트 통과 — 이제 파일시스템 변경 허용
+        Directory.CreateDirectory(quarantineRoot);
 
         var opId = "op-" + Guid.NewGuid().ToString("N")[..12];
         var quarantineId = "q-" + Guid.NewGuid().ToString("N")[..12];
@@ -188,7 +191,15 @@ public sealed class SafeExecutor
             op.Parameters.AddWithValue("$fid", evidence.FileId);
             op.Parameters.AddWithValue("$hash", evidence.Sha256);
             op.Parameters.AddWithValue("$size", new FileInfo(evidence.OriginalPath).Length);
-            op.ExecuteNonQuery();
+            try
+            {
+                op.ExecuteNonQuery();
+            }
+            catch (SqliteException ex) when (ex.SqliteErrorCode == 19) // SQLITE_CONSTRAINT — ux_operations_item
+            {
+                // GA-003 — RequireNotExecuted 조회와 INSERT 사이 경쟁 제거: DB 고유 제약이 최종 방어선.
+                throw new InvalidOperationException("이미 실행 예약된 계획 항목입니다 — 원자적 실행 예약 충돌(GA-003).", ex);
+            }
         }
         using (var q = _db.Connection.CreateCommand())
         {

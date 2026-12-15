@@ -29,7 +29,7 @@ public class StorageTests : IDisposable
     {
         // 생성자에서 이미 1회 실행, 같은 파일 재오픈으로 2회차 실행
         using var again = Database.Open(_path);
-        Assert.Equal(1, again.AppliedSchemaVersion());
+        Assert.Equal(2, again.AppliedSchemaVersion());
         Assert.Equal(Database.CurrentSchemaVersion, _db.AppliedSchemaVersion());
     }
 

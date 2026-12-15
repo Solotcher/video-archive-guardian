@@ -10,7 +10,7 @@ public sealed class Database : IDisposable
 {
     private readonly SqliteConnection _connection;
 
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     private Database(SqliteConnection connection) => _connection = connection;
 
@@ -60,6 +60,23 @@ public sealed class Database : IDisposable
         {
             Exec(_connection, statement, tx);
         }
+
+        // GA-003 v2 — plans.destination_root 추가(기존 DB 호환: 컬럼 존재 확인 후 추가)
+        using (var col = _connection.CreateCommand())
+        {
+            col.Transaction = tx;
+            col.CommandText = "SELECT COUNT(*) FROM pragma_table_info('plans') WHERE name = 'destination_root';";
+            if ((long)(col.ExecuteScalar() ?? 0L) == 0)
+            {
+                Exec(_connection, "ALTER TABLE plans ADD COLUMN destination_root TEXT;", tx);
+            }
+        }
+
+        // GA-003 — 실행 예약 원자화: 동일 plan_item에 대한 operation 이중 생성을 DB 차원에서 차단
+        Exec(_connection, """
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_operations_item
+            ON operations(item_id) WHERE item_id IS NOT NULL;
+            """, tx);
 
         var version = AppliedSchemaVersion();
         if (version < CurrentSchemaVersion)

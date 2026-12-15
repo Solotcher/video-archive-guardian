@@ -62,7 +62,7 @@ public class Ga001GroupTests : IDisposable
         scanner.Scan(rootId);
         new ExactCandidateFinder(_db).FindCandidates();
         var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
-        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest));
+        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest, _quarantine));
 
         var executor = new SafeExecutor(_db);
         var candidateA2 = plan.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate
@@ -87,7 +87,7 @@ public class Ga001GroupTests : IDisposable
         scanner.Scan(rootId);
         new ExactCandidateFinder(_db).FindCandidates();
         var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
-        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest));
+        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest, _quarantine));
 
         // plan_dependencies를 임의 삭제 — keeper 의존 관계 상실(조작 시나리오)
         using (var cmd = _db.Connection.CreateCommand())
@@ -100,7 +100,10 @@ public class Ga001GroupTests : IDisposable
         var candidate = plan.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate);
         var e = Assert.Throws<InvalidOperationException>(() =>
             new SafeExecutor(_db).ExecuteQuarantine(plan.PlanId, candidate.VersionId, _quarantine));
-        Assert.Contains("keeper", e.Message);
+        // GA-003부터는 keeper 의존 관계가 승인 스냅샷에 포함되므로, 조작은 digest 대조에서 먼저,
+        // 스냅샷이 일치하는 경우(예: 계획 생성 결함)에만 "keeper 의존 관계" fail closed에 도달한다.
+        Assert.True(e.Message.Contains("keeper") || e.Message.Contains("변경"),
+            $"keeper 의존 없음이 거부되지 않음: {e.Message}");
     }
 
     [Fact]
@@ -112,7 +115,7 @@ public class Ga001GroupTests : IDisposable
         scanner.Scan(rootId);
         new ExactCandidateFinder(_db).FindCandidates();
         var plan = new RetentionPlanner(_db).CreateExactDryRunPlan();
-        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest));
+        Assert.True(new QuarantineViewModel(_db).Approve(plan.PlanId, plan.SnapshotDigest, _quarantine));
 
         // AUD-002/GA-001 — 실제 keeper(plan 판정 기준) 경로를 오프라인 표기 + 파일 삭제
         var keeperVersion = plan.Items.Single(i => i.Action == PlanItemAction.Keep).VersionId;
@@ -161,8 +164,8 @@ public class Ga001GroupTests : IDisposable
         var plan1 = new RetentionPlanner(_db).CreateExactDryRunPlan();
         var plan2 = new RetentionPlanner(_db).CreateExactDryRunPlan(); // 동일 후보를 포함한 두 번째 계획
         var vm = new QuarantineViewModel(_db);
-        Assert.True(vm.Approve(plan1.PlanId, plan1.SnapshotDigest));
-        Assert.True(vm.Approve(plan2.PlanId, plan2.SnapshotDigest));
+        Assert.True(vm.Approve(plan1.PlanId, plan1.SnapshotDigest, _quarantine));
+        Assert.True(vm.Approve(plan2.PlanId, plan2.SnapshotDigest, _quarantine));
 
         var candidate1 = plan1.Items.Single(i => i.Action == PlanItemAction.QuarantineCandidate);
         var executor = new SafeExecutor(_db);

@@ -56,7 +56,7 @@ public class SafeExecutorTests : IDisposable
     /// <summary>AUD-003: 계획 승인(DB에 APPROVED 기록) 후 실행 — 승인 경로 테스트 공용</summary>
     private QuarantineOutcome ExecuteApproved(string planId, string candidatePath, SafeExecutor executor)
     {
-        Assert.True(_quarantineVm.Approve(planId, GetStoredDigest(planId)));
+        Assert.True(_quarantineVm.Approve(planId, GetStoredDigest(planId), _quarantine));
         return executor.ExecuteQuarantine(planId, VersionIdOf(candidatePath), _quarantine);
     }
 
@@ -113,7 +113,7 @@ public class SafeExecutorTests : IDisposable
     {
         var (planId, _, candidatePath) = Prepare();
         var executor = new SafeExecutor(_db);
-        Assert.True(_quarantineVm.Approve(planId, GetStoredDigest(planId)));
+        Assert.True(_quarantineVm.Approve(planId, GetStoredDigest(planId), _quarantine));
         var outcome = executor.ExecuteQuarantine(planId, VersionIdOf(candidatePath), _quarantine);
         Assert.True(outcome.Success);
 
@@ -129,7 +129,7 @@ public class SafeExecutorTests : IDisposable
     {
         var (planId, _, candidatePath) = Prepare();
         // 계획 승인 후 대상 루트가 protected로 변경된 시나리오 — 실행 직전 protected 재검증(AUD-003)
-        Assert.True(_quarantineVm.Approve(planId, GetStoredDigest(planId)));
+        Assert.True(_quarantineVm.Approve(planId, GetStoredDigest(planId), _quarantine));
         using (var cmd = _db.Connection.CreateCommand())
         {
             cmd.CommandText = "UPDATE roots SET protected = 1 WHERE path = $p;";
@@ -147,7 +147,7 @@ public class SafeExecutorTests : IDisposable
     public void AUD003_digest_불일치_계획은_승인이_거부된다()
     {
         var (planId, _, _) = Prepare();
-        Assert.False(_quarantineVm.Approve(planId, "조작된-digest")); // INV-05
+        Assert.False(_quarantineVm.Approve(planId, "조작된-digest", _quarantine)); // INV-05
         Assert.False(_quarantineVm.IsApproved(planId));
     }
 
