@@ -43,6 +43,34 @@ public sealed class Recovery
         var destExists = File.Exists(op.DestPath);
         ReconcileVerdict verdict;
 
+        if (op.IsCrossVolumeCopy)
+        {
+            // cross-volume 복사는 source 유지가 정상(MVP) — dest 존재·해시가 판정 기준 (PRD §14.3)
+            if (destExists)
+            {
+                var destHash = TryHash(op.DestPath);
+                if (destHash == op.ExpectedHash)
+                {
+                    SetPhase(op.OpId, "COMMITTED");
+                    SetQuarantineState(op.OpId, "COMMITTED");
+                    verdict = ReconcileVerdict.Committed;
+                }
+                else
+                {
+                    verdict = SetRecovery(op, reason: "dest 해시 불일치");
+                }
+            }
+            else if (sourceExists)
+            {
+                verdict = NormalizeRetryable(op); // 복사 미완료 — 재시도 가능
+            }
+            else
+            {
+                verdict = SetRecovery(op, reason: "source와 dest가 모두 없음 — 원본 손실 의심(critical)", critical: true);
+            }
+            return new ReconcileResult(op.OpId, verdict, GetPhase(op.OpId), op.SourcePath, op.DestPath);
+        }
+
         if (sourceExists && destExists)
         {
             verdict = SetRecovery(op, reason: "source와 dest가 동시에 존재 — 둘 다 보존(INV-06)");
@@ -145,22 +173,26 @@ public sealed class Recovery
 
     // ---- 저널 조회 ----
 
-    private sealed record PendingOp(string OpId, string SourcePath, string DestPath, string ExpectedHash, string Phase);
+    private sealed record PendingOp(string OpId, string SourcePath, string DestPath, string ExpectedHash, string Phase, bool IsCrossVolumeCopy);
 
     private List<PendingOp> PendingOperations()
     {
         var list = new List<PendingOp>();
         using var cmd = _db.Connection.CreateCommand();
         cmd.CommandText = """
-            SELECT o.op_id, o.source_path, o.dest_path, o.expected_hash, o.phase
+            SELECT o.op_id, o.source_path, o.dest_path, o.expected_hash, o.phase, COALESCE(q.manifest, '')
             FROM operations o
+            LEFT JOIN quarantine q ON q.op_id = o.op_id
             WHERE o.phase != 'COMMITTED'
             ORDER BY o.rowid;
             """;
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
-            list.Add(new PendingOp(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4)));
+            var manifest = r.IsDBNull(5) ? "" : r.GetString(5);
+            list.Add(new PendingOp(
+                r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
+                IsCrossVolumeCopy: manifest.Contains("cross-volume-copy", StringComparison.Ordinal)));
         }
         return list;
     }
