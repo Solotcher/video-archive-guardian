@@ -16,7 +16,7 @@
 | AUD-005 | 파일 버전·캐시 무결성 | ExactCandidateFinder, Scanner, DatabaseSchema | 현재 버전만 후보 대상, 과거 버전 해시 오기록 방지, 신원 대응 검증, 분석 중 변경 금지, 경로 임시 ID 구분, 오래된 edge 무효화 | **완료** (SizeGroups current_version 전용 조회, 과거 버전 해시 오기록 방지, Scanner Switched 전환, STALE edge 무효화, 임시 ID 접두 구분, TDD RED 4/5 재현→GREEN, 테스트 172/172) |
 | AUD-006 | CoverageVerifier 정확성 | CoverageVerifier, TemporalAligner, IntervalSet | segments 실사용, A/B 양축 검증, 역행·반복·충돌 처리, 히트 간격 연결 금지, Unknown 분리, 실제 길이 내 제한 | **완료** (segments 실사용 필터링[tA∈세그먼트+오프셋 일치], B 단조성 역행 제외, 범위 클리핑, 4종 구간 분리[Verified·Unique는 미수행 시 빈 목록 — INV-01], ratio 클램프, TDD RED 6/6→GREEN, 테스트 178/178) |
 | AUD-007 | 트랙 보존 판정 보강 | TrackVerifier, MultiFilePlanner | Different/Unknown 격이 금지, 메타데이터만으로 내용 동일 확정 금지, 다중 트랙 대응, 메타 누락≠부재 | **완료** (TrackComparison 확장[HasUncertainTrack·AudioContentVerified], audioContentEvidence 입력[지문 Different 격상·Same 검증됨], Unknown·미검증 오디오 격이 금지[Hold TRACK_CONTENT_UNVERIFIED], 다중 트랙 언어 기준 대응 정렬, TDD RED→GREEN, 테스트 186/186) |
-| AUD-008 | 품질 비교 fail closed | QualityMetrics, MultiFilePlanner | 지표 없음=Tie 아님(Unknown), NaN·Infinity 거부, UnknownDimensions 실측 기준, 업스케일 의심=REVIEW, 해상도·비트레이트만으로 확정 금지 | 미착수 |
+| AUD-008 | 품질 비교 fail closed | QualityMetrics, MultiFilePlanner | 지표 없음=Tie 아님(Unknown), NaN·Infinity 거부, UnknownDimensions 실측 기준, 업스케일 의심=REVIEW, 해상도·비트레이트만으로 확정 금지 | **완료** (QualityVerdict.Unknown 추가 — 빈 목록 Unknown, NaN·Infinity·무효 margin Unknown 차원 처리+판정 제외, UnknownDimensions 실측 카운트, 업스케일 Unknown 연계, TDD RED 3/5 재현→GREEN, 테스트 191/191) |
 | AUD-009 | 복구 저널·장애 대응 | Recovery | 복구 사전 저널, 이동 후 해시 재검증, 멱등 복구, COMMITTED↔상태 크래시 처리, 교차 볼륨 복구 경로, fail closed | 미착수 |
 
 **P0 완료 전 실제 격리 기능을 실사용 가능 상태로 표시하지 않는다.**

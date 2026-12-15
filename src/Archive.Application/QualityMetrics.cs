@@ -2,7 +2,7 @@ namespace Archive.Application;
 
 public sealed record QualityMetric(string Name, double ValueA, double ValueB, bool HigherIsBetter, double RelativeMargin);
 
-public enum QualityVerdict { SuperiorA, SuperiorB, ParetoEqual, Tie }
+public enum QualityVerdict { SuperiorA, SuperiorB, ParetoEqual, Tie, Unknown }
 
 public sealed record QualityComparison(
     QualityVerdict Verdict,
@@ -19,12 +19,29 @@ public sealed record QualityComparison(
 /// </summary>
 public static class QualityComparator
 {
+    /// <summary>
+    /// AUD-008 fail closed — 측정 지표가 없으면 Tie가 아니라 **Unknown**(판정 근거 없음).
+    /// NaN·Infinity 값과 무효 margin(0 이하)은 Unknown 차원으로 처리해 우위 판정에서 제외한다.
+    /// UnknownDimensions는 실측 기준(목록 내 미측정 차원 수)으로 계산한다.
+    /// </summary>
     public static QualityComparison Compare(IReadOnlyList<QualityMetric> metrics)
     {
-        int betterA = 0, betterB = 0;
+        if (metrics.Count == 0)
+        {
+            return new QualityComparison(QualityVerdict.Unknown, 0, 0, UnknownDimensions: 0);
+        }
+
+        int betterA = 0, betterB = 0, unknown = 0;
 
         foreach (var m in metrics)
         {
+            if (!IsFinite(m.ValueA) || !IsFinite(m.ValueB)
+                || !IsFinite(m.RelativeMargin) || m.RelativeMargin <= 0)
+            {
+                unknown++; // 미측정·무효 차원 — 우위 판정에서 제외 (PRD §10.1 누락 모달은 미측정)
+                continue;
+            }
+
             var reference = Math.Max(Math.Abs(m.ValueA), Math.Abs(m.ValueB));
             var threshold = reference * m.RelativeMargin;
             var diff = m.HigherIsBetter ? m.ValueA - m.ValueB : m.ValueB - m.ValueA; // 양수 = A 우위
@@ -42,13 +59,16 @@ public static class QualityComparator
 
         var verdict = betterA switch
         {
+            _ when unknown == metrics.Count => QualityVerdict.Unknown, // 전 차원 미측정/무효
             _ when betterA > 0 && betterB == 0 => QualityVerdict.SuperiorA,
             _ when betterB > 0 && betterA == 0 => QualityVerdict.SuperiorB,
             _ when betterA > 0 && betterB > 0 => QualityVerdict.ParetoEqual, // 트레이드오프
             _ => QualityVerdict.Tie,
         };
-        return new QualityComparison(verdict, betterA, betterB, UnknownDimensions: 0);
+        return new QualityComparison(verdict, betterA, betterB, unknown);
     }
+
+    private static bool IsFinite(double v) => !double.IsNaN(v) && !double.IsInfinity(v);
 }
 
 public enum UpscaleVerdict { PlausibleNative, Suspected, Unknown }
