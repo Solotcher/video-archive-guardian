@@ -18,8 +18,13 @@ public sealed record RetentionRecommendation(string Path, string Decision, strin
 public sealed class AnalysisPipeline
 {
     private readonly Database _db;
+    private readonly string? _fpcalcPath;
 
-    public AnalysisPipeline(Database db) => _db = db;
+    public AnalysisPipeline(Database db, string? fpcalcPath = null)
+    {
+        _db = db;
+        _fpcalcPath = fpcalcPath;
+    }
 
     public AnalysisReport Analyze(IReadOnlyList<string> roots, AnalysisMode mode = AnalysisMode.Quick, CancellationToken cancellation = default)
     {
@@ -65,9 +70,26 @@ public sealed class AnalysisPipeline
                 {
                     fingerprinter.Compute(vid, vpath, framesPerSecond: 1.0, cancellation);
                 }
-                catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or MediaToolException)
+                catch (Exception ex) when (ex is IOException or InvalidOperationException
+                    or UnauthorizedAccessException or System.ComponentModel.Win32Exception or MediaToolException)
                 {
-                    failed++; // ffmpeg 부재·무효 영상 등 — 작업은 지속
+                    failed++; // ffmpeg 부재(Win32Exception)·무효 영상 등 — 작업은 지속
+                }
+            }
+
+            // P1-013 — Stage 6(오디오 지문 생성): Balanced/Deep에서 시도. 파일 단위 실패는 집계하고 지속한다.
+            var audioFingerprinter = new AudioFingerprinter(_db, worker, _fpcalcPath ?? FindFpcalc());
+            foreach (var (vid, vpath) in CurrentTargets())
+            {
+                ct(cancellation);
+                try
+                {
+                    audioFingerprinter.Compute(vid, vpath, lengthSeconds: 0, cancellation);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException
+                    or UnauthorizedAccessException or System.ComponentModel.Win32Exception or MediaToolException)
+                {
+                    failed++; // fpcalc 부재(Win32Exception)·최소 분석 창 미달 등 — 작업은 지속
                 }
             }
         }
@@ -116,7 +138,26 @@ public sealed class AnalysisPipeline
         return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: failed);
     }
 
-    /// <summary>P1-013 — 현재 버전과 online 경로 목록(Stage 2·5 대상).</summary>
+    /// <summary>
+    /// 저장소에 동봉된 fpcalc(Chromaprint) 경로 탐색(상위 디렉터리 순회).
+    /// 없으면 null — AudioFingerprinter가 PATH의 fpcalc로 폴백한다.
+    /// shortcut: fpcalc 버전 디렉터리 고정(1.6.2), 도구 갱신 시 경로 수정 필요.
+    /// </summary>
+    private static string? FindFpcalc()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, "third_party", "tools", "fpcalc-1.6.2",
+                "chromaprint-fpcalc-1.6.2-windows-x86_64", "fpcalc.exe");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>P1-013 — 현재 버전과 online 경로 목록(Stage 2·5·6 대상).</summary>
     private List<(string VersionId, string Path)> CurrentTargets()
     {
         var targets = new List<(string VersionId, string Path)>();

@@ -23,12 +23,12 @@ public sealed class AudioFingerprinter
     private readonly TimeSpan _timeout;
 
     public AudioFingerprinter(
-        Database db, MediaWorker worker, string fpcalcPath,
+        Database db, MediaWorker worker, string? fpcalcPath = null,
         long maxOutputBytes = 64 * 1024 * 1024, TimeSpan? timeout = null)
     {
         _db = db;
         _worker = worker;
-        _fpcalcPath = fpcalcPath;
+        _fpcalcPath = fpcalcPath ?? "fpcalc"; // 경로 미지정 시 PATH에서 탐색(MediaWorker ffmpeg 규약과 동일)
         _maxOutputBytes = maxOutputBytes;
         _timeout = timeout ?? TimeSpan.FromMinutes(15);
     }
