@@ -103,6 +103,9 @@ public sealed class AnalysisPipeline
 
             // P1-013 — Stage 9(시간축 정렬): 합치 쌍의 오프셋 가설을 match_spans에 기록(승격은 Stage 10~11).
             new SpanAligner(_db).Align(cancellation);
+
+            // P1-013 — Stage 10(부분 중복 구간 산출): 실제 길이 근거와 결합해 후보 구간 기록(Verified 승격은 Stage 11).
+            new SpanCoverageWriter(_db).Write(cancellation);
         }
         var groups = new List<ExactGroupReport>();
         using (var cmd = _db.Connection.CreateCommand())

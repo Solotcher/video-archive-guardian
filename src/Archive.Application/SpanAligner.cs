@@ -37,32 +37,12 @@ public sealed class SpanAligner
             {
                 continue; // 프레임 지문 없음 — 정렬 불가(후보 상태 유지)
             }
-            var hits = BuildHits(fa, fb);
+            var hits = VisualHitMatcher.BuildHits(fa, fb, _threshold, _framesPerSecond);
             var result = aligner.Align(hits);
             recorded += ReplaceSpans(a, b, result.Segments);
         }
         return recorded;
     }
-
-    /// <summary>프레임 근사 매칭 — 해밍 ≤ threshold 쌍을 히트로 변환(프레임 index × 1/fps → µs).</summary>
-    private List<TemporalHit> BuildHits(List<(int FrameIndex, ulong Hash)> fa, List<(int FrameIndex, ulong Hash)> fb)
-    {
-        var hits = new List<TemporalHit>();
-        foreach (var (indexA, hashA) in fa)
-        {
-            foreach (var (indexB, hashB) in fb)
-            {
-                var hamming = VisualFingerprinter.Hamming(hashA, hashB);
-                if (hamming <= _threshold)
-                {
-                    hits.Add(new TemporalHit(ToUs(indexA), ToUs(indexB), hamming));
-                }
-            }
-        }
-        return hits;
-    }
-
-    private long ToUs(int frameIndex) => (long)Math.Round(frameIndex * 1_000_000 / _framesPerSecond);
 
     /// <summary>현재 버전 간 CROSS_VERIFIED 쌍만 대상(INV-05 — 과거 버전 제외).</summary>
     private List<(string A, string B)> VerifiedPairs()
