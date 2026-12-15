@@ -6,24 +6,24 @@
 
 ```text
 project_prd_version: 1.0
-phase: GATE-A-RESUBMIT (감사 보완 v2 — GA-001~009 전체 완료)
-active_task: 없음 — GATE A 재검수 제출 완료, 사용자·독립 감사자 검토 대기
-state: HOLD (검토 전 AUD-010~018 및 P1 진입 금지 — next2.md §10/§12)
+phase: P1 개발 (next3.md - 3차 감사·P1 계획서 v3.0, §13 세션 범위 완료)
+active_task: 없음 - next3.md §13 범위 완료, 독립 검수 요청 대기
+state: HOLD (P1-013 통합 파이프라인 진입 전 사용자 검토 필수)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: CP-040 (GA-009 + GATE A 재검수 제출)
-last_completed_task: GA-009 — 전체 회귀 250/250(건너뜀 0, 3회 연속), 테스트 임시 폴더 공유 상위 재귀 삭제 제거(TestTemp.RemoveOwn 20개 파일), 마이그레이션 멱등 실측(Ga009HygieneTests), 테스트 수정 이력 검토(GATE-A-RESUBMIT.md §4), GATE A 재검수 문서 작성(docs/audit/GATE-A-RESUBMIT.md)
-changed_files: tests/Unit/TestTemp.cs(신규), tests/Unit/Ga009HygieneTests.cs(신규), tests/Unit/*.cs(Dispose 정리 20개), docs/audit/GATE-A-RESUBMIT.md(신규), docs/audit/AUDIT-002.md, docs/STATUS.md
-contracts_or_ADR_changes: DB 스키마 v2(plans.destination_root, operations.related_op_id, ux_operations_item) — 마이그레이션 멱등 검증 완료
+checkpoint_commit: CP-041 (next3.md §13 세션 - P1-000·RGA-001/002·P1-010~012)
+last_completed_task: P1-012 - 지문 인덱스 posting 상한 실제 적용(도달 후 추가 중단), RemoveVersion(파일 단위 삭제), HitCount·TopKTruncated 명시, AlgorithmVersion·파라미터 노출 - 테스트 275개 전부 통과(2회 연속)
+changed_files(세션): FileMutationGate.cs(신규), SafeExecutor/CrossVolumeCopier/Recovery(P1-000 게이트), NativeFileId(GetIdFromHandle·RenameByHandle), ExactHasher(GetFsFileIdFromHandle), Scanner(P1-010 재작성), TemporalAligner(P1-011), CandidateIndex(P1-012), Database.cs, tests 8개 신규
+contracts_or_ADR_changes: DB 스키마 v2 유지 + operations.related_op_id. 신규 의존성 없음. InternalsVisibleTo(Unit) 추가
 commands_run_and_exit_codes:
-  - dotnet test → 성공(250/250, 건너뜀 0)
+  - dotnet test → 성공(275/275, 건너뜀 0)
   - git commit/push → 성공(main = origin/main)
-tests_passed / failed / not_run: 250 / 0 / 0 (dotnet test 실측)
-fixture_and_dependency_versions: .NET 10, xUnit, Microsoft.Data.Sqlite — repo 고정
-safety_invariants_verified: INV-01~07 유지(콘텐츠 후보 자동 격리 분리·보호 루트·Unknown 보존·저널 선행·overwrite 금지·원자적 예약· keeper 의존) — GA-001~008 테스트로 실측
-known_risks_or_blockers: 미검증 — 24h soak, clean VM, 프로세스 강제 종료 실측(Kill), 교차 볼륨 복구 복사 경로·오프라인 볼륨(단일 볼륨 한계), MinCopies 변경 개별 테스트. 보류 — 정밀 검증(L6) 구현, 승인 만료 TTL 설정화. 상세: docs/audit/GATE-A-RESUBMIT.md §10
-resume_from_exact_step: GATE A 재검수 응답 대기 — 승인 시 다음 단계(2차 감사 후속 또는 Phase 진행)는 사용자 지시에 따름
-next_task: 없음(작업 중단) — 검토 전 AUD-010~018/P1 진입 금지
+tests_passed / failed / not_run: 275 / 0 / 0 (dotnet test 실측, 병렬화 비활성화)
+fixture_and_dependency_versions: .NET 10, xUnit, Microsoft.Data.Sqlite - repo 고정
+safety_invariants_verified: P1-000 파일 변경 잠금(3 진입점 차단·원본 무변화 실측), INV-01~07 유지
+known_risks_or_blockers: RGA-003~008 미해결(이후 세션), P1-013 진입 전 사용자 검토 필수, 교차 볼륨·대규모 실측(10만+ 히트/지문) 미검증 - 상세: docs/audit/AUDIT-003.md
+resume_from_exact_step: 독립 검수 응답 대기 - 승인 시 P1-013(통합 분석 파이프라인) 착수
+next_task: P1-013 (사용자 검토 승인 후) - P1-014~016, GATE B
 ```
 
 ## Phase 0 진행 현황
