@@ -13,7 +13,7 @@ public sealed record CandidateRow(string VersionId, string Path, string Decision
 /// §13 Scan control ViewModel — 읽기 전용 스캔 제어 (INV-04: 파일 작업 명령 없음).
 /// - 오류는 ErrorMessage로 표시(예외 전파 금지 — §13 안정성 우선)
 /// - 진행률은 스캔 완료 기준 단일 표시(단계별 ETA는 후속)
-/// - 파일 작업 UI(격리·삭제)는 T061 범위이며 본 ViewModel에는 존재하지 않는다.
+/// - 격리 실행은 QuarantineViewModel(승인 경로)로 분리되어 있다.
 /// </summary>
 public sealed class ScanControlViewModel
 {
@@ -119,4 +119,72 @@ public sealed class ResultsViewModel
         "Hold" => "보류",
         _ => decision,
     };
+}
+
+/// <summary>
+/// §13 Quarantine ViewModel — 승인 경로를 가진 격리 제어 (INV-04·INV-05).
+/// - **승인 없이는 격리가 실행되지 않는다** — 3중 guard: 미승인 거부 / 승인 계획에 없는 항목 거부 / 대상 아닌 항목 거부
+/// - Approve: 사용자가 확인한 digest와 계획 digest가 일치할 때만 승인 — 불일치면 거부(INV-05, 표시 계획≠실제 계획)
+/// - RevokeApproval: 계획 변경 시 승인 철회
+/// - Restore: 격리 복구(안전 방향 작업 — 격리 승인과 별개, PRD §14.4)
+/// </summary>
+public sealed class QuarantineViewModel
+{
+    private PlanDraft? _approvedPlan;
+
+    public bool IsApproved => _approvedPlan is not null;
+
+    public string? ApprovedDigest => _approvedPlan?.SnapshotDigest;
+
+    public bool Approve(PlanDraft plan, string confirmedDigest)
+    {
+        if (plan.SnapshotDigest != confirmedDigest)
+        {
+            return false; // 계획 digest 불일치 — 승인 거부(INV-05: 표시 계획 ≠ 실제 계획)
+        }
+        _approvedPlan = plan;
+        return true;
+    }
+
+    public void RevokeApproval() => _approvedPlan = null;
+
+    public Task<QuarantineOutcome> ExecuteAsync(PlanItem item, string quarantineRoot, SafeExecutor executor, CancellationToken ct = default)
+    {
+        // guard 1 — 승인 없이 실행 불가 (INV-04)
+        if (_approvedPlan is null)
+        {
+            throw new InvalidOperationException("사용자 승인 없이는 격리를 실행할 수 없습니다(INV-04).");
+        }
+        // guard 2 — 승인된 계획에 포함된 항목인지
+        if (_approvedPlan.Items.All(i => i.VersionId != item.VersionId))
+        {
+            throw new InvalidOperationException("승인된 계획에 없는 항목입니다.");
+        }
+        // guard 3 — 격리 대상 항목인지
+        if (item.Action != PlanItemAction.QuarantineCandidate)
+        {
+            throw new InvalidOperationException($"격리 대상 항목이 아닙니다: {item.Action}");
+        }
+
+        return Task.FromResult(executor.ExecuteQuarantine(_approvedPlan, item, quarantineRoot, ct));
+    }
+
+    public Task<string> RestoreAsync(string quarantineId, Recovery recovery)
+        => Task.FromResult(recovery.Restore(quarantineId));
+}
+
+/// <summary>
+/// §13 Compare preview — 세그먼트 기반 A↔B 시간 매핑. 범위 밖은 null(미리보기 불가)로 표시한다.
+/// </summary>
+public sealed class ComparePreviewViewModel
+{
+    private IReadOnlyList<AlignedSegment> _segments = [];
+
+    public void SetSegments(IReadOnlyList<AlignedSegment> segments) => _segments = segments;
+
+    public long? MapAToB(long aTimeUs)
+    {
+        var segment = _segments.FirstOrDefault(s => aTimeUs >= s.AStartUs && aTimeUs <= s.AEndUs);
+        return segment is null ? null : aTimeUs + segment.OffsetUs; // tB = tA + offset (T050 정의)
+    }
 }

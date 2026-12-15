@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: T061 (PRD — quarantine UI/restore, compare preview)
-state: IN_PROGRESS (Phase 1 — T060 완료, TDD)
+active_task: T070 (PRD — large corpus benchmark/stress)
+state: IN_PROGRESS (Phase 1 — T061 완료, TDD)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-022 — T060 UI 커밋)
-last_completed_task: T060 — src/Archive.Desktop 신설(Avalonia 12.2.1 고정, XAML 컴파일 성공), ScanControlViewModel(읽기 전용 고지 INV-04, 루트 유효성, 스캔 진행률)·ResultsViewModel(필터, 한글 매핑) 순수 C# TDD(RED 8/8→GREEN), 테스트 133개 전부 통과(실패 0)
-changed_files: src/Archive.Desktop/*, tests/Unit/UiViewModelTests.cs, VAG.sln, third_party/DEPENDENCIES.md, docs/tasks/T060-UI.md, docs/STATUS.md
+checkpoint_commit: (CP-023 — T061 Quarantine VM 커밋)
+last_completed_task: T061 — QuarantineViewModel(승인 경로 3중 guard, digest 대조 INV-05, Revoke, end-to-end 격리→COMMITTED→restore 복귀 실측) + ComparePreviewViewModel(MapAToB 부호 수정) — TDD(RED 10/10→GREEN), 테스트 143개 전부 통과(실패 0)
+changed_files: src/Archive.Desktop/ViewModels/ViewModels.cs, tests/Unit/QuarantineViewModelTests.cs, docs/tasks/T061-QuarantineUI.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: T061 착수 — quarantine UI/restore + compare preview (approval and end-to-end, T030 SafeExecutor 연계, 드라이런 후 승인 경로)
-next_task: T061 → T070 (large corpus benchmark/stress)
+resume_from_exact_step: T070 착수 — large corpus benchmark/stress (10k~50k DB·지문, 24h soak, resource cap report — PRD §20.2·§11.2·M18)
+next_task: T070 → T071 (optional fast paths) → T080 (offline release, SBOM)
 ```
 
 ## Phase 0 진행 현황
