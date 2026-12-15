@@ -107,7 +107,8 @@ public sealed class VisualFingerprinter
     /// <summary>해밍 거리 — 비교 실험의 시작점이며 안전 threshold가 아니다 (PRD §10.1).</summary>
     public static int Hamming(ulong a, ulong b) => BitOperations.PopCount(a ^ b);
 
-    private string ParamsHash(double fps) => Convert.ToHexString(
+    /// <summary>프레임 지문 파라미터 해시 — 캐시 조회·Stage 7 후보 검색이 동일 키를 사용한다.</summary>
+    public static string ParamsHash(double fps) => Convert.ToHexString(
         System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes($"{Algorithm}:{fps}")))[..16];
 

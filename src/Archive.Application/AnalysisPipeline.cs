@@ -29,7 +29,7 @@ public sealed class AnalysisPipeline
     public AnalysisReport Analyze(IReadOnlyList<string> roots, AnalysisMode mode = AnalysisMode.Quick, CancellationToken cancellation = default)
     {
         var scanner = new Scanner(_db);
-        int files = 0, failed = 0;
+        int files = 0, failed = 0, fingerprintCandidates = 0;
         foreach (var root in roots)
         {
             var rootId = scanner.RegisterRoot(root);
@@ -92,6 +92,9 @@ public sealed class AnalysisPipeline
                     failed++; // fpcalc 부재(Win32Exception)·최소 분석 창 미달 등 — 작업은 지속
                 }
             }
+
+            // P1-013 — Stage 7(후보 검색): 영상 지문 LSH 후보 쌍 산출(조사 대상 — 판정은 Stage 8+).
+            fingerprintCandidates = new FingerprintCandidateSearcher(_db).Search(cancellation);
         }
         var groups = new List<ExactGroupReport>();
         using (var cmd = _db.Connection.CreateCommand())
@@ -135,7 +138,7 @@ public sealed class AnalysisPipeline
             .OrderBy(x => x.Path, StringComparer.Ordinal)
             .ToList();
 
-        return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: failed);
+        return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: failed, FingerprintCandidates: fingerprintCandidates);
     }
 
     /// <summary>
@@ -199,4 +202,5 @@ public sealed record AnalysisReport(
     IReadOnlyList<ExactGroupReport> ExactGroups,
     IReadOnlyList<RetentionRecommendation> Retentions,
     int Unresolved,
-    int Failed);
+    int Failed,
+    int FingerprintCandidates);
