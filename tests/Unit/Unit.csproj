@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Archive.Domain\Archive.Domain.csproj" />
     <ProjectReference Include="..\..\src\Archive.Storage\Archive.Storage.csproj" />
+    <ProjectReference Include="..\..\src\Archive.Application\Archive.Application.csproj" />
   </ItemGroup>
 
 </Project>

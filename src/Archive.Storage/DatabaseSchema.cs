@@ -53,7 +53,10 @@ public static class DatabaseSchema
             original_path TEXT NOT NULL,
             root_id INTEGER REFERENCES roots(root_id),
             seen_generation INTEGER,
-            online INTEGER NOT NULL DEFAULT 1
+            online INTEGER NOT NULL DEFAULT 1,
+            -- PRD §12.1 unique(volume_id, normalized_path): Windows 경로는 볼륨 접두를 포함하므로
+            -- normalized_path 단독 unique가 동치다 (paths는 volume_id 컬럼을 갖지 않는다).
+            UNIQUE(normalized_path)
         );
         """,
         """
