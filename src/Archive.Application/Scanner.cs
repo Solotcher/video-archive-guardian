@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Archive.Application;
 
-public enum ScanStatus { Completed, RootOffline }
+public enum ScanStatus { Completed, RootOffline, ScanFailed }
 
 public sealed record ScanResult(
     long RootId,
@@ -13,7 +13,9 @@ public sealed record ScanResult(
     int NewFiles,
     int ChangedFiles,
     int SkippedReparseDirs,
-    int MarkedMissing);
+    int MarkedMissing,
+    int InaccessibleDirs = 0,
+    int FailedFiles = 0);
 
 /// <summary>
 /// M02 Scanner — 루트 등록과 읽기 전용 인벤토리 스캔 (PRD §12.2, §14.2).
@@ -59,29 +61,23 @@ public sealed class Scanner
     }
 
     /// <summary>루트를 스캔해 files/paths/file_versions를 갱신한다. 순회는 읽기 전용이다.</summary>
-    public ScanResult Scan(long rootId)
+    /// <summary>루트를 스캔해 files/paths/file_versions를 갱신한다. 열거는 읽기 전용이다(P1-010: 취소·오류 지속·접근불가 구분).</summary>
+    public ScanResult Scan(long rootId, CancellationToken ct = default)
     {
-        var (rootPath, generation) = ReadRoot(rootId);
+        var (rootPath, generation, recursive) = ReadRoot(rootId);
         if (!Directory.Exists(rootPath))
         {
-            // PRD §12.2: 오프라인 루트를 missing/deleted로 일괄 확정하지 않는다.
+            // PRD §12.2: 오프라인 루트 missing/deleted를 확정하지 않는다.
             return new ScanResult(rootId, rootPath, ScanStatus.RootOffline, 0, 0, 0, 0, 0);
         }
 
         var newGeneration = generation + 1;
-        int scanned = 0, added = 0, changed = 0;
-        var reparseDirs = CountReparseSubdirs(rootPath);
+        int scanned = 0, added = 0, changed = 0, failed = 0, skipped = 0;
+        var reparseDirs = 0;
+        var inaccessibleDirs = new List<string>();
+        ct.ThrowIfCancellationRequested(); // P1-010 — 이미 취소된 토큰은 missing 확정 없이 즉시 중단
 
-        var options = new EnumerationOptions
-        {
-            IgnoreInaccessible = true,
-            RecurseSubdirectories = true,
-            AttributesToSkip = FileAttributes.ReparsePoint, // junction/symlink 순환 차단
-        };
-
-        // GA-004 — 전체 드라이브 스캔 시나리오 대비 격이 제외 정책:
-        // (a) partial 파일(복사 중 조각)은 불완전 콘텐츠이므로 분석 금지,
-        // (b) 과거 계획의 격이 목적지 루트 하위는 분석 대상에서 제외(격이 파일 재유입 방지).
+        // GA-004 — 격이 목적지 하위 제외(전체 드라이브 스캔 시나리오)
         var destRoots = new List<string>();
         using (var destCmd = _db.Connection.CreateCommand())
         {
@@ -93,48 +89,24 @@ public sealed class Scanner
             }
         }
 
-        foreach (var entryPath in Directory.EnumerateFileSystemEntries(rootPath, "*", options))
+        try
         {
-            var info = new FileInfo(entryPath);
-            if (info.Attributes.HasFlag(FileAttributes.Directory))
-            {
-                continue;
-            }
-            // GA-004 — partial 파일 제외
-            if (entryPath.EndsWith(".partial", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-            // GA-004 — 등록된 격이 목적지 하위 제외
-            var normalizedEntry = entryPath.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            var isUnderDestRoot = false;
-            foreach (var dest in destRoots)
-            {
-                var destNorm = dest.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-                if (normalizedEntry.StartsWith(destNorm, StringComparison.OrdinalIgnoreCase))
-                {
-                    isUnderDestRoot = true;
-                    break;
-                }
-            }
-            if (isUnderDestRoot)
-            {
-                continue;
-            }
-            scanned++;
-
-            var fsFileId = BuildFileId(entryPath);
-            var volumeId = VolumeIdOf(rootId);
-            var fileId = UpsertFile(volumeId, fsFileId);
-            UpsertPath(fileId, rootId, entryPath, newGeneration, volumeId);
-            switch (UpsertVersion(fileId, info))
-            {
-                case VersionOutcome.New: added++; break;
-                case VersionOutcome.Changed: changed++; break;
-            }
+            // P1-010 — 자체 재귀 순회: recursive 설정 적용, 접근 불가 디렉터리 구분, 파일 단위 오류 지속
+            Walk(rootPath, depth: 0, recursive, newGeneration, rootId, VolumeIdOf(rootId), destRoots,
+                inaccessibleDirs, ref scanned, ref added, ref changed, ref failed, ref skipped, ref reparseDirs, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            // P1-010 — 부분 완료 스캔: generation을 확정하지 않아 missing 확정을 금지한다.
+            throw;
         }
 
-        // 완료된 generation 기준으로만 미관측 경로를 missing 표시 (PRD §12.2)
+        // 접근 불가 디렉터리의 기존 파일은 삭제로 확정하지 않는다 — 온라인 유지(Unknown, INV-01).
+        foreach (var dir in inaccessibleDirs)
+        {
+            TouchSubtreeGenerations(dir, newGeneration, rootId);
+        }
+
         var missing = MarkMissing(rootId, newGeneration);
 
         using var upd = _db.Connection.CreateCommand();
@@ -143,22 +115,188 @@ public sealed class Scanner
         upd.Parameters.AddWithValue("$id", rootId);
         upd.ExecuteNonQuery();
 
-        return new ScanResult(rootId, rootPath, ScanStatus.Completed, scanned, added, changed, reparseDirs, missing);
+        return new ScanResult(rootId, rootPath, ScanStatus.Completed, scanned, added, changed, reparseDirs, missing,
+            inaccessibleDirs.Count, failed);
+
+        void Walk(string dir, int depth, bool rec, long gen, long rid, string vol, List<string> dests,
+            List<string> inacc, ref int sc, ref int ad, ref int ch, ref int fl, ref int sk, ref int rp, CancellationToken token)
+        {
+            IEnumerator<string> it;
+            try
+            {
+                // 지연 열거 — 실제 열거 오류(MoveNext)도 접근 불가로 처리하기 위해 열거자를 직접 다룬다.
+                it = Directory.EnumerateFileSystemEntries(dir).GetEnumerator();
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or DirectoryNotFoundException or IOException)
+            {
+                inacc.Add(dir); // 접근 불가 — 삭제와 구분된다(missing 확정 금지)
+                return;
+            }
+
+            using (it)
+            {
+                while (true)
+                {
+                    token.ThrowIfCancellationRequested();
+
+                    string entry;
+                    try
+                    {
+                        if (!it.MoveNext())
+                        {
+                            break;
+                        }
+                        entry = it.Current;
+                    }
+                    catch (Exception ex) when (ex is UnauthorizedAccessException or DirectoryNotFoundException or IOException)
+                    {
+                        inacc.Add(dir); // 열거 중 접근 불가 — 삭제 확정 금지(부분 열거 포함 보수 처리)
+                        return;
+                    }
+
+                    FileAttributes attrs;
+                    try
+                    {
+                        attrs = File.GetAttributes(entry);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        fl++;
+                        continue;
+                    }
+
+                    if (attrs.HasFlag(FileAttributes.Directory))
+                    {
+                        if (attrs.HasFlag(FileAttributes.ReparsePoint))
+                        {
+                            rp++; // junction/symlink 순환 방지
+                            continue;
+                        }
+                        if (rec)
+                        {
+                            Walk(entry, depth + 1, rec, gen, rid, vol, dests, inacc, ref sc, ref ad, ref ch, ref fl, ref sk, ref rp, token);
+                        }
+                        continue;
+                    }
+
+                    // GA-004 — partial 파일 제외
+                    if (entry.EndsWith(".partial", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    // GA-004 — 등록된 격이 목적지 하위 제외
+                    var normalizedEntry = entry.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                    var underDest = false;
+                    foreach (var dest in dests)
+                    {
+                        var destNorm = dest.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                        if (normalizedEntry.StartsWith(destNorm, StringComparison.OrdinalIgnoreCase))
+                        {
+                            underDest = true;
+                            break;
+                        }
+                    }
+                    if (underDest)
+                    {
+                        continue;
+                    }
+
+                    // P1-010 — 파일 단위 오류는 전체 작업을 중단시키지 않는다(계속 진행, 카운트).
+                    try
+                    {
+                        // P1-010 — 실제 미디어 검증: 비디오 확장자 또는 컨테이너 시그니처. 비영상은 제외.
+                        var head = ReadHead(entry, out var headLen);
+                        var isVideo = IsVideoExtension(entry) || IsVideoContainerSignature(head, headLen);
+                        if (!isVideo)
+                        {
+                            sk++;
+                            continue;
+                        }
+
+                        sc++;
+                        var fsFileId = BuildFileId(entry);
+                        var fileId = UpsertFile(vol, fsFileId);
+                        UpsertPath(fileId, rid, entry, gen, vol);
+                        switch (UpsertVersion(fileId, new FileInfo(entry)))
+                        {
+                            case VersionOutcome.New: ad++; break;
+                            case VersionOutcome.Changed: ch++; break;
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // 읽기 실패(잠금·권한) — 삭제가 아니므로 온라인 유지(missing 확정 금지)하고 계속한다.
+                        fl++;
+                        TouchPathGeneration(entry, gen);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>P1-010 — 경로 1개의 seen_generation을 갱신해 missing 확정에서 제외한다(파일 단위 오류·변경 중 파일).</summary>
+    private void TouchPathGeneration(string path, long generation)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "UPDATE paths SET seen_generation = $g WHERE normalized_path = $np;";
+        cmd.Parameters.AddWithValue("$g", generation);
+        cmd.Parameters.AddWithValue("$np", Path.GetFullPath(path).ToLowerInvariant());
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>P1-010 — 접근 불가 디렉터리 하위의 기존 경로를 missing 확정에서 제외한다(Unknown 유지, INV-01).</summary>
+    private void TouchSubtreeGenerations(string dir, long generation, long rootId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = "UPDATE paths SET seen_generation = $g WHERE root_id = $rid AND online = 1 AND normalized_path LIKE $np;";
+        cmd.Parameters.AddWithValue("$g", generation);
+        cmd.Parameters.AddWithValue("$rid", rootId);
+        cmd.Parameters.AddWithValue("$np", Path.GetFullPath(dir).ToLowerInvariant().TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar + "%");
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>P1-010 — 파일 선두 바이트 읽기(컨테이너 시그니처 판별용). 읽기 실패 시 예외(호출자가 파일 단위 처리).</summary>
+    private static byte[] ReadHead(string path, out int len)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096);
+        var buffer = new byte[512];
+        len = fs.Read(buffer, 0, buffer.Length);
+        return buffer;
+    }
+
+    private static readonly string[] VideoExtensions =
+    [
+        ".mkv", ".mp4", ".ts", ".m2ts", ".mts", ".avi", ".mov", ".wmv", ".flv", ".webm", ".mpg", ".mpeg", ".vob", ".m4v", ".3gp"
+    ];
+
+    private static bool IsVideoExtension(string path) =>
+        VideoExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>P1-010 — 컨테이너 시그니처: 확장자가 잘못된 영상도 식별한다(MKV/EBML, MP4 ftyp, FLV, AVI, MPEG-TS).</summary>
+    private static bool IsVideoContainerSignature(byte[] head, int len)
+    {
+        if (len >= 4 && head[0] == 0x1A && head[1] == 0x45 && head[2] == 0xDF && head[3] == 0xA3) return true; // EBML
+        if (len >= 8 && head[4] == 0x66 && head[5] == 0x74 && head[6] == 0x79 && head[7] == 0x70) return true; // ftyp
+        if (len >= 3 && head[0] == 0x46 && head[1] == 0x4C && head[2] == 0x56) return true;                    // FLV
+        if (len >= 12 && head[0] == 0x52 && head[1] == 0x49 && head[2] == 0x46 && head[3] == 0x46
+            && head[8] == 0x41 && head[9] == 0x56 && head[10] == 0x49) return true;                            // RIFF....AVI
+        if (len >= 377 && head[0] == 0x47 && head[188] == 0x47 && head[376] == 0x47) return true;              // MPEG-TS sync
+        return false;
     }
 
     // ---- 내부 저장 로직 ----
 
-    private (string Path, long Generation) ReadRoot(long rootId)
+    private (string Path, long Generation, bool Recursive) ReadRoot(long rootId)
     {
         using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = "SELECT path, COALESCE(scan_generation, 0) FROM roots WHERE root_id = $id;";
+        cmd.CommandText = "SELECT path, COALESCE(scan_generation, 0), recursive FROM roots WHERE root_id = $id;";
         cmd.Parameters.AddWithValue("$id", rootId);
         using var r = cmd.ExecuteReader();
         if (!r.Read())
         {
             throw new InvalidOperationException($"등록되지 않은 root_id: {rootId}");
         }
-        return (r.GetString(0), (long)r[1]);
+        return (r.GetString(0), (long)r[1], (long)r[2] != 0);
     }
 
     private void UpsertVolume(string volumeId)

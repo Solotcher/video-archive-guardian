@@ -61,7 +61,7 @@ public class ScannerTests : IDisposable
     {
         var rootId = _scanner.RegisterRoot(_root);
         var dir = Directory.CreateDirectory(Path.Combine(_root, "가 나 다 방송 녹화"));
-        var file = Path.Combine(dir.FullName, "파일 하나 (1).txt");
+        var file = Path.Combine(dir.FullName, "파일 하나 (1).mkv");
         File.WriteAllText(file, "내용");
 
         var result = _scanner.Scan(rootId);
@@ -107,12 +107,12 @@ public class ScannerTests : IDisposable
     {
         var rootId = _scanner.RegisterRoot(_root);
         var target = Directory.CreateDirectory(Path.Combine(_root, "target"));
-        File.WriteAllText(Path.Combine(target.FullName, "inner.txt"), "x");
+        File.WriteAllText(Path.Combine(target.FullName, "inner.mkv"), "x");
         var link = Path.Combine(_root, "junction");
         RunCmd($@"mklink /J ""{link}"" ""{target.FullName}""");
 
         var result = _scanner.Scan(rootId);
-        Assert.Equal(1, result.ScannedFiles);      // inner.txt는 순회 제외
+        Assert.Equal(1, result.ScannedFiles);      // inner.mkv는 순회 제외
         Assert.Equal(1, result.SkippedReparseDirs); // junction 1개 카운트
         Assert.Equal(0, result.MarkedMissing);
     }
