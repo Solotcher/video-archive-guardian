@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: T011 (PRD — SQLite schema, jobs, backup/migrations) — Phase 1 승인 대기 상태에서 보류
-state: 공개 완료 (GitHub Public 저장소 푸시 완료)
+active_task: T012 (PRD — Scanner/roots/physical volume mapping)
+state: IN_PROGRESS (Phase 1 — T011 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (최신 체크포인트 = 공개 준비 커밋)
-last_completed_task: 공개 준비 — PRD↔조사 최종 대조(final-reconciliation.md), README/THIRD_PARTY_NOTICES, 절대 경로 히스토리 익명화(filter-branch, 잔존 0), GitHub video-archive-guardian Public 저장소 푸시
-changed_files: README.md, THIRD_PARTY_NOTICES.md, docs/research/final-reconciliation.md, docs/STATUS.md, third_party/DEPENDENCIES.md, benchmarks/results/*
+checkpoint_commit: (CP-009 — T011 Storage 커밋)
+last_completed_task: T011 — Archive.Storage(Microsoft.Data.Sqlite 11.0.1 고정), PRD §12.1 스키마 20개 객체·인덱스, Database(WAL·FK·synchronous=FULL·마이그레이션·online backup), JobStore(lease·idempotency·checkpoint·resume) 구현, 테스트 26개 전부 통과(실패 0)
+changed_files: src/Archive.Storage/*, tests/Unit/StorageTests.cs, VAG.sln, third_party/DEPENDENCIES.md, docs/tasks/T011-Storage.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: **Phase 1 구현 승인 대기** — 승인 시 T011(SQLite schema·jobs)부터, 모듈별 커밋·체크포인트 방식 유지
-next_task: (사용자 승인 대기) → T011 → T012 (Scanner)
+resume_from_exact_step: T012 착수 — Scanner/roots/physical volume mapping (T011 스키마 위, PRD §20.2: Unicode/offline/junction/hardlink 검증)
+next_task: T012 → T020 (ExactHash & exact candidates)
 ```
 
 ## Phase 0 진행 현황

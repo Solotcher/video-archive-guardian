@@ -26,7 +26,7 @@
 | 라이브러리 | 용도 | 라이선스 | 상태 |
 |---|---|---|---|
 | Avalonia | GUI (ADR-0002) | MIT | 미정 (T060) |
-| Microsoft.Data.Sqlite | 저장 (ADR-0004) | MIT | 미정 (T011) |
+| Microsoft.Data.Sqlite | 저장 (ADR-0004) | MIT | **11.0.1 고정** (T011, 2026-12-15) |
 | xUnit (+ runner) | 테스트 | Apache-2.0 | 미정 (T010) |
 
 ## 재사용 비교 도구 (번들 금지 — 사용자 별도 설치 방식)
