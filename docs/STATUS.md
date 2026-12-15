@@ -5,13 +5,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: TASK-001
+active_task: TASK-002
 state: IN_PROGRESS
 branch: main
-base_commit: (초기 커밋 — TASK-000)
-checkpoint_commit: (CP-000 커밋)
-last_completed_task: TASK-000 (저장소 초기화·문서 구조·PRD 등록·위험 register·의존성 후보표·로그 시작)
-changed_files: docs/PRD.md, docs/STATUS.md, docs/tasks/TASK-000.md, docs/research/risk-register.md, docs/research/dependency-candidates.md, docs/checkpoints/CP-000-init.md, .gitignore
+base_commit: 64bbe9e (TASK-000 초기 커밋)
+checkpoint_commit: (CP-000 커밋 64bbe9e, CP-001은 TASK-001 커밋과 동일)
+last_completed_task: TASK-001 (PRD 분석 문서 작성 — 불변조건·Phase 0 Gate 매핑)
+changed_files: docs/research/PRD-analysis.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -21,8 +21,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: docs/research/risk-register.md 참조 (R-01~R-10 초기 등록)
-resume_from_exact_step: TASK-001 시작 — PRD 분석 문서(docs/research/PRD-analysis.md) 작성부터
-next_task: TASK-001 → 완료 후 TASK-002 (오픈소스 검증)
+resume_from_exact_step: TASK-002 시작 — 오픈소스 프로젝트 검증(VDF/Czkawka/Similario/PDQ/Chromaprint 릴리스·라이선스·재사용)부터
+next_task: TASK-002 → 완료 후 TASK-003 (FFmpeg CPU vs D3D11VA)
 ```
 
 ## Phase 0 진행 현황
@@ -30,7 +30,7 @@ next_task: TASK-001 → 완료 후 TASK-002 (오픈소스 검증)
 | 작업 | 내용 | 상태 |
 |---|---|---|
 | TASK-000 | 저장소 초기화·문서 구조·PRD 등록·위험 register·의존성 후보표 | 완료 |
-| TASK-001 | PRD 분석: 요구사항·불변조건·Phase 0 검증 항목 매핑 | 진행 중 |
+| TASK-001 | PRD 분석: 요구사항·불변조건·Phase 0 검증 항목 매핑 | 완료 |
 | TASK-002 | 오픈소스 검증: VDF/Czkawka/Similario/PDQ/Chromaprint 릴리스·라이선스·재사용 | 대기 |
 | TASK-003 | FFmpeg CPU vs RX 7600 D3D11VA 디코딩 경로 검증 | 대기 |
 | TASK-004 | 지문·부분 중복·대용량 인덱싱 타당성 검토 | 대기 |
