@@ -6,24 +6,24 @@
 
 ```text
 project_prd_version: 1.0
-phase: P1 개발 (next3.md — P1-013 통합 분석 파이프라인 증분 진행 중)
-active_task: P1-013 Stage 7(후보 검색) 착수 전
-state: 진행 (Stage 2·5·6 연결 완료, Stage 7~12 잔여)
+phase: P1 개발 (next3.md — P1-013 통합 분석 파이프라인 Stage 6~10 완료)
+active_task: P1-013 Stage 11(후보 경계 정밀 분석) 착수 전
+state: 진행 (Stage 2·5·6·7·8·9·10 완료, Stage 11~12·13/14 확장·GUI 잔여)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: CP-047 (P1-013 Stage 6 오디오 지문 연결, 커밋 6dbeb6c)
-last_completed_task: P1-013 Stage 6 — 오디오 지문 생성 연결(fpcalc -raw·-length 0 전체 분석, Balanced/Deep, 파일 단위 실패 집계, Win32Exception 포함), fpcalc 저장소 경로 탐색·PATH 폴백. 이전: Stage 2(ffprobe 메타데이터, 2343941)·Stage 5(영상 지문, fba24a3)·분석 모드(dc7bff5)·1차 증분(733c05b), Ga003 동시 복구 레이스 해결(85bad3c)
-changed_files(세션): AnalysisPipeline.cs(Stage 6 블록·FindFpcalc·Win32Exception 필터), AudioFingerprinter.cs(fpcalc 경로 폴백), tests P1013PipelineTests.cs(+3)
-contracts_or_ADR_changes: DB 스키마 v2 유지. 신규 의존성 없음(fpcalc 1.6.2는 기존 동봉본 사용)
+checkpoint_commit: CP-048 (P1-013 Stage 7~10 완료, HEAD c63444e)
+last_completed_task: P1-013 Stage 6~10 — Stage 6 오디오 지문 연결(6dbeb6c), Stage 7 영상 지문 LSH 후보 검색(b351c7d), Stage 8 교차 검증·상충 분류(e020e43), Stage 9 시간축 정렬→match_spans(ec93d2e), Stage 2 완성 media_streams 기록(e9a43b4), Stage 10 부분 중복 CANDIDATE 구간→coverage(c63444e). 상세·판정: docs/checkpoints/CP-048-p1013-stage7-10.md
+changed_files(세션): AnalysisPipeline.cs(Stage 6~10 연결), AudioFingerprinter.cs(GetCached 공개·경로 폴백), VisualFingerprinter.cs(ParamsHash 공개), 신규 7개(FingerprintCandidateSearcher·CrossValidator·SpanAligner·FrameHashStore·VisualHitMatcher·MediaMetadataStore·SpanCoverageWriter), CLI(후보·상충 노출), 테스트 4개 파일 신규
+contracts_or_ADR_changes: DB 스키마 v2 유지(media_streams·match_spans·coverage·quality 기존 테이블 사용, 신규 상태값 FINGERPRINT_CANDIDATE·CROSS_VERIFIED/CONFLICT/INCONCLUSIVE). 신규 의존성 없음
 commands_run_and_exit_codes:
-  - dotnet test → 성공(304/304, 건너뜀 0)
-  - git commit/push → 성공(6dbeb6c, main = origin/main)
-tests_passed / failed / not_run: 304 / 0 / 0 (dotnet test 실측, 병렬화 비활성화)
+  - dotnet test → 성공(320/320, 건너뜀 0, 2회 연속)
+  - git commit/push → 성공(c63444e, main = origin/main)
+tests_passed / failed / not_run: 320 / 0 / 0 (dotnet test 실측, 병렬화 비활성화)
 fixture_and_dependency_versions: .NET 10, xUnit, Microsoft.Data.Sqlite, fpcalc 1.6.2(동봉) - repo 고정
-safety_invariants_verified: P1-000 파일 변경 잠금 유지(분석 파이프라인 읽기 전용), INV-01~07 유지
-known_risks_or_blockers: 실물리 타 볼륨 실측 미검증(resolver 주입 대체), PDQ 채택 보류, RGA-002 rename PoC 간헐 실패(백신 간섭 — 백오프 완화), fpcalc 멀티트랙은 첫 트랙만(실측 — 독립 처리는 Stage 12 전 과제), Stage 4 미연결로 지문이 전체 대상 실행(Stage 4 도입 시 게이트 전환)
-resume_from_exact_step: P1-013 Stage 7(후보 검색) 착수 - AUDIT-003 P1-013 잔여 계획 참조
-next_task: P1-013 Stage 7~12 → GUI 연결 - P1-014~016, GATE B
+safety_invariants_verified: P1-000 파일 변경 잠금 유지(분석 파이프라인 읽기 전용), INV-01~07 유지(GA-006 fail closed: 길이 근거 없으면 커버리지 기록 금지), 후보→Verified 즉시 승격 없음
+known_risks_or_blockers: 실물리 타 볼륨 실측 미검증(resolver 주입 대체), PDQ 채택 보류, RGA-002 rename PoC 간헐 실패(백신 간섭), fpcalc 멀티트랙은 첫 트랙만(실측), Stage 4 미연결로 지문이 전체 대상 실행, Stage 9 프레임 매칭 O(N·M)(10만+ 실측 보강 필요), Stage 8 임계값·Stage 9/10 threshold 24는 합성 실측 기준 실험 기본값
+resume_from_exact_step: P1-013 Stage 11(후보 경계 정밀 분석) 착수 — 재료 coverage(CANDIDATE)·match_spans·media_streams, 승격 최소 조건 설계 선행. 상세 CP-048
+next_task: P1-013 Stage 11~12 → Stage 13/14 확장 → GUI 연결 - P1-014~016, GATE B
 ```
 
 ## Phase 0 진행 현황
