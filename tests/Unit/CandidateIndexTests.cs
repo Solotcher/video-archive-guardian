@@ -10,7 +10,7 @@ public class CandidateIndexTests
         var index = new CandidateIndex();
         index.AddFrame("v1", 0, 0b1111_0000_1111_0000UL);
 
-        var hits = index.FindCandidates(0b1111_0000_1111_0000UL, threshold: 8);
+        var hits = (index.FindCandidates(0b1111_0000_1111_0000UL, threshold: 8)).Hits;
 
         var hit = Assert.Single(hits);
         Assert.Equal("v1", hit.VersionId);
@@ -26,7 +26,7 @@ public class CandidateIndexTests
         index.AddFrame("near", 3, base1 ^ 0b0000_0000_0000_0000_1111UL); // 하위 16비트에서 4비트 차이 → threshold 12 이내
         index.AddFrame("far", 5, base1 ^ 0x0000_0000_0000_FFFFUL);       // 16비트 전부 다름 → threshold 12 초과
 
-        var hits = index.FindCandidates(base1, threshold: 12);
+        var hits = (index.FindCandidates(base1, threshold: 12)).Hits;
 
         var near = hits.FirstOrDefault(h => h.VersionId == "near");
         Assert.NotNull(near);
@@ -42,7 +42,7 @@ public class CandidateIndexTests
         index.AddFrame("v1", 1, 43UL);
         index.AddFrame("v2", 0, 42UL ^ (1UL << 40)); // 다른 밴드 영역 변형 — threshold 12 이내면 적중
 
-        var hits = index.FindCandidates(42UL, threshold: 12);
+        var hits = (index.FindCandidates(42UL, threshold: 12)).Hits;
         Assert.Contains(hits, h => h.VersionId == "v1");
         Assert.Contains(hits, h => h.VersionId == "v2");
         Assert.Equal(24, index.PostingCount); // AddFrame 3회 × 8밴드 = posting 총수 24
@@ -60,7 +60,7 @@ public class CandidateIndexTests
             index.AddFrame($"v{i}", 0, h);
         }
 
-        var hits = index.FindCandidates(baseHash, threshold: 64, topK: 2);
+        var hits = (index.FindCandidates(baseHash, threshold: 64, topK: 2)).Hits;
         Assert.Equal(2, hits.Count); // top-K 제한
         Assert.True(hits[0].MinHamming <= hits[1].MinHamming); // 오름차순 정렬
     }
@@ -74,9 +74,9 @@ public class CandidateIndexTests
         {
             index.AddFrame($"v{i}", 0, hotHash);
         }
-        Assert.Equal(12, index.PostingCount); // AddFrame 6회 × 2밴드 — 상한 초과분도 유지(overflow 기록)
+        Assert.Equal(8, index.PostingCount); // P1-012 - 상한 도달 후 추가 중단(4×2밴드), 초과분은 기록하지 않음
 
-        var hits = index.FindCandidates(hotHash, threshold: 0);
+        var hits = (index.FindCandidates(hotHash, threshold: 0)).Hits;
         Assert.NotEmpty(hits);
         Assert.All(hits, h => Assert.True(h.Overflow)); // hot key 관여 → 미정보 표시 (PRD §7.3)
     }
@@ -117,7 +117,7 @@ public class CandidateIndexTests
             var bruteVersions = allHashes
                 .Where(x => VisualFingerprinter.Hamming(x.Hash, q) <= 12)
                 .Select(x => x.Version).Distinct().ToHashSet();
-            var indexVersions = index.FindCandidates(q, threshold: 12, topK: int.MaxValue)
+            var indexVersions = (index.FindCandidates(q, threshold: 12, topK: int.MaxValue)).Hits
                 .Select(h => h.VersionId).ToHashSet();
             if (bruteVersions.Count == 0)
             {

@@ -2,18 +2,29 @@ using System.Numerics;
 
 namespace Archive.Application;
 
-public sealed record CandidateHit(string VersionId, int MinHamming, int HitFrameIndex, bool Overflow);
+public sealed record CandidateHit(string VersionId, int MinHamming, int HitFrameIndex, bool Overflow, int HitCount);
+
+/// <summary>
+/// P1-012 — 조회 결과에 top-K 잘림 상태와 오버플로우 관측을 명시한다.
+/// OverflowSeen/TopKTruncated는 '고유 판정' 근거로 사용되어서는 안 된다(미정보 — PRD §7.3).
+/// </summary>
+public sealed record CandidateQueryResult(
+    IReadOnlyList<CandidateHit> Hits,
+    bool TopKTruncated,
+    bool OverflowSeen);
 
 /// <summary>
 /// M09 CandidateIndex — 프레임 pHash의 밴드 LSH 역색인 (PRD §7.3).
 /// - 64비트 해시를 bands×width로 분할, 밴드 키 → posting list(version, frameIndex, hash)
-/// - FindCandidates: 밴드 키 일치 posting만 실해밍 비교(전체 pairwise 금지), 버전별 최소 해밍 → top-K
-/// - hot key: 밴드당 posting 상한 초과 시 overflow 마킹 — 관여 결과는 미정보 표시이며
-///   '고유 판정' 근거로 절대 사용되지 않는다(PRD §7.3 상한 초과 후보를 고유로 표시 금지).
+/// - FindCandidates: 밴드 키 일치 posting만 실해밍 비교(전체 pairwise 금지), 버전별 최소 해밍 + 히트 수 → top-K
+/// - P1-012 — hot key: 밴당 posting 상한 도달 시 **추가를 중단**한다(메모리 상한 실제 적용) —
+///   초과분은 기록되지 않으며 Overflow 마킹으로 미정보 표시. 관여 결과는 '고유 판정' 근거로 사용 금지.
+/// - P1-012 — RemoveVersion: 파일 단위 지문 삭제·증분 갱신 지원.
 /// - LSH 특성상 recall 완전 보장은 없다 — brute-force baseline 대비 실측 recall로만 평가한다.
 /// </summary>
 public sealed class CandidateIndex
 {
+
     private readonly int _bands;
     private readonly int _width;
     private readonly int _maxPostingsPerBand;
@@ -34,6 +45,11 @@ public sealed class CandidateIndex
     }
 
     public long PostingCount => _postingCount;
+    public string AlgorithmVersion => "banded-lsh-v1";
+    public int Bands => _bands;
+    public int Width => _width;
+    public int MaxPostingsPerBand => _maxPostingsPerBand;
+    public int TopK => _topK;
 
     public void AddFrame(string versionId, int frameIndex, ulong hash)
     {
@@ -44,19 +60,41 @@ public sealed class CandidateIndex
             {
                 _postings[key] = posting = new BandPosting();
             }
-            posting.Items.Add(new PostingEntry(versionId, frameIndex, hash));
-            if (posting.Items.Count > _maxPostingsPerBand)
+            // P1-012 — 상한 도달 후에는 추가하지 않는다(메모리·posting 상한 실제 적용).
+            // 초과분은 기록되지 않으며 Overflow 마킹으로 미정보 표시된다.
+            if (posting.Items.Count >= _maxPostingsPerBand)
             {
-                posting.Overflow = true; // 상한 초과 기록 — 관여 결과는 미정보로 표시된다
+                posting.Overflow = true;
+                continue;
             }
+            posting.Items.Add(new PostingEntry(versionId, frameIndex, hash));
             _postingCount++;
         }
     }
 
-    public IReadOnlyList<CandidateHit> FindCandidates(ulong hash, int threshold, int? topK = null)
+    /// <summary>P1-012 — 파일(버전) 단위 지문 삭제: 모든 밴드 posting에서 해당 버전 항목을 제거한다.</summary>
+    public void RemoveVersion(string versionId)
+    {
+        foreach (var key in _postings.Keys.ToList())
+        {
+            var posting = _postings[key];
+            var removed = posting.Items.RemoveAll(e => e.VersionId == versionId);
+            if (removed > 0)
+            {
+                _postingCount -= removed;
+            }
+            if (posting.Items.Count == 0)
+            {
+                _postings.Remove(key);
+            }
+        }
+    }
+
+    public CandidateQueryResult FindCandidates(ulong hash, int threshold, int? topK = null)
     {
         var limit = topK ?? _topK;
-        var best = new Dictionary<string, (int MinHamming, int Frame, bool Overflow)>();
+        var best = new Dictionary<string, (int MinHamming, int Frame, bool Overflow, HashSet<int> Frames)>();
+        var overflowSeen = false;
 
         for (int band = 0; band < _bands; band++)
         {
@@ -65,6 +103,10 @@ public sealed class CandidateIndex
             {
                 continue;
             }
+            if (posting.Overflow)
+            {
+                overflowSeen = true; // 상한 초과 밴드 관여 — 미정보 표시
+            }
             foreach (var entry in posting.Items)
             {
                 var hamming = BitOperations.PopCount(entry.Hash ^ hash);
@@ -72,26 +114,30 @@ public sealed class CandidateIndex
                 {
                     continue;
                 }
-                var overflow = posting.Overflow;
                 if (best.TryGetValue(entry.VersionId, out var current))
                 {
+                    current.Frames.Add(entry.FrameIndex); // P1-012 - 서로 다른 프레임 히트 수(연속성 재료)
                     best[entry.VersionId] = hamming < current.MinHamming
-                        ? (hamming, entry.FrameIndex, overflow || current.Overflow)
-                        : (current.MinHamming, current.Frame, overflow || current.Overflow);
+                        ? (hamming, entry.FrameIndex, overflowSeen || current.Overflow, current.Frames)
+                        : (current.MinHamming, current.Frame, overflowSeen || current.Overflow, current.Frames);
                 }
                 else
                 {
-                    best[entry.VersionId] = (hamming, entry.FrameIndex, overflow);
+                    best[entry.VersionId] = (hamming, entry.FrameIndex, overflowSeen, new HashSet<int> { entry.FrameIndex });
                 }
             }
         }
 
-        return best
+        var ordered = best
             .OrderBy(kv => kv.Value.MinHamming)
+            .ThenByDescending(kv => kv.Value.Frames.Count) // 동률 시 히트 수 우선 — 시간적 연속성 재료
             .ThenBy(kv => kv.Key, StringComparer.Ordinal)
-            .Take(limit)
-            .Select(kv => new CandidateHit(kv.Key, kv.Value.MinHamming, kv.Value.Frame, kv.Value.Overflow))
             .ToList();
+
+        return new CandidateQueryResult(
+            ordered.Take(limit).Select(kv => new CandidateHit(kv.Key, kv.Value.MinHamming, kv.Value.Frame, kv.Value.Overflow, kv.Value.Frames.Count)).ToList(),
+            TopKTruncated: ordered.Count > limit,
+            OverflowSeen: overflowSeen);
     }
 
     private string BandKey(ulong hash, int band)
