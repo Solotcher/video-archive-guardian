@@ -7,13 +7,13 @@
 ```text
 project_prd_version: 1.0
 phase: 0
-active_task: T040 (PRD — MediaWorker & resource scheduler)
-state: IN_PROGRESS (Phase 1 — T031 완료)
+active_task: T041 (PRD — visual/audio fingerprint providers)
+state: IN_PROGRESS (Phase 1 — T040 완료)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: (CP-014 — T031 CrossVolume 커밋)
-last_completed_task: T031 — CrossVolumeCopier(저널 선행, .partial exclusive 복사, flushToDisk, 재해시 검증, no replace, COMMITTED 후 source 유지), Recovery cross-volume 모드 판별 추가, 테스트 64개 전부 통과(실패 0)
-changed_files: src/Archive.Application/CrossVolumeCopier.cs, src/Archive.Application/Recovery.cs, tests/Unit/CrossVolumeTests.cs, docs/tasks/T031-CrossVolume.md, docs/STATUS.md
+checkpoint_commit: (CP-015 — T040 MediaWorker 커밋)
+last_completed_task: T040 — MediaWorker(격리 프로세스, bounded pipe, timeout, cancellation, ArgumentList injection 방지, ProbeFfmpeg·ExtractPcm·ExtractGrayFrames), ResourceManager(전역+디스크 그룹 상한, Drain/Resume), 테스트 79개 전부 통과(실패 0)
+changed_files: src/Archive.Application/MediaWorker.cs, src/Archive.Application/ResourceManager.cs, tests/Unit/MediaWorkerTests.cs, tests/Unit/ResourceManagerTests.cs, docs/tasks/T040-MediaWorker.md, docs/STATUS.md
 contracts_or_ADR_changes: 없음 (ADR 미작성 단계)
 commands_run_and_exit_codes:
   - git init -b main → 성공
@@ -23,8 +23,8 @@ tests_passed / failed / not_run: not_run (해당 없음 — 문서 작업)
 fixture_and_dependency_versions: 미고정 (TASK-002/003에서 확정 예정)
 safety_invariants_verified: INV-01~07 PRD로부터 파악 완료 (TASK-001에서 분석 문서화)
 known_risks_or_blockers: dotnet SDK 10.0.405 설치 완료(T010 blocker 해소), fpcalc 미설치(Phase 1 확보 필요). 기타: docs/research/risk-register.md (R-01~R-13)
-resume_from_exact_step: T040 착수 — MediaWorker(FFmpeg/ffprobe 격리 워커, bounded pipes, timeout, cancellation) & resource scheduler (PRD §5, M06·M17)
-next_task: T040 → T041 (visual/audio fingerprint providers — fpcalc 확보 필요)
+resume_from_exact_step: T041 착수 — **fpcalc v1.6.2 확보 선행**(LGPL 빌드 다운로드→SHA-256→DEPENDENCIES.md) → VisualFingerprint(PDQ 어댑터 or pHash)·AudioFingerprint(Chromaprint raw)
+next_task: T041 → T042 (candidate indexes — recall vs brute baseline)
 ```
 
 ## Phase 0 진행 현황
