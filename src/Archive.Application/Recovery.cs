@@ -24,8 +24,14 @@ public sealed record ReconcileResult(string OpId, ReconcileVerdict Verdict, stri
 public sealed class Recovery
 {
     private readonly Database _db;
+    private readonly Func<string, ulong?>? _volumeResolver;
 
-    public Recovery(Database db) => _db = db;
+    /// <summary>P1-000/RGA-007 — volumeResolver 주입(테스트·특수 환경). null이면 실제 볼륨 판별.</summary>
+    public Recovery(Database db, Func<string, ulong?>? volumeResolver = null)
+    {
+        _db = db;
+        _volumeResolver = volumeResolver;
+    }
 
     /// <summary>
     /// GA-008 — 복구 저널: 최종 목적지 확정 후 작성하며 원본 격이 op를 related_op_id로 명시 연결하고,
@@ -341,8 +347,9 @@ public sealed class Recovery
             // GA-008 — 교차 볼륨 복구에서 일반 File.Move에 의존하지 않는다: 동일 볼륨은 rename,
             // 교차 볼륨은 검증 복사(.partial → 해시 검증 → rename).
             // 볼륨 비교는 존재하는 디렉터리 기준(대상 파일은 아직 생성 전이다).
-            var sameVolume = ExactHasher.GetVolumeSerial(destPath)
-                == ExactHasher.GetVolumeSerial(Path.GetDirectoryName(target)!);
+            // RGA-007 — 볼륨 판별: 주입 resolver(테스트) 우선, 없으면 실제 FILE_ID_INFO 판별
+            Func<string, ulong?> resolve = _volumeResolver ?? ExactHasher.GetVolumeSerial;
+            var sameVolume = resolve(destPath) == resolve(Path.GetDirectoryName(target)!);
 
             // rename은 파일 객체를 보존하므로 신원(fs_file_id)을 저널에 기록해 재호출 검증에 사용한다.
             // 복사는 새 객체를 만들므로 해시가 유일한 증거다(신원 기록 생략).
