@@ -99,6 +99,9 @@ public sealed class AnalysisPipeline
             // P1-013 — Stage 8(영상·오디오 교차 검증): 후보 쌍 실제 오디오 비교 — 상충은 REVIEW/HOLD 대상.
             crossConflicts = new CrossValidationRunner(_db,
                 new AudioFingerprinter(_db, worker, _fpcalcPath ?? FindFpcalc())).Validate(cancellation).Conflicts;
+
+            // P1-013 — Stage 9(시간축 정렬): 합치 쌍의 오프셋 가설을 match_spans에 기록(승격은 Stage 10~11).
+            new SpanAligner(_db).Align(cancellation);
         }
         var groups = new List<ExactGroupReport>();
         using (var cmd = _db.Connection.CreateCommand())
