@@ -63,6 +63,17 @@ public static class MediaMetadataStore
         tx.Commit();
     }
 
+    /// <summary>버전의 스트림 타입별 실제 시작 시각(µs) — 반열림 [start, end) 하한(PRD §8.2). 없으면 null.</summary>
+    public static long? StartUs(Database db, string versionId, string type)
+    {
+        using var cmd = db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT MIN(start_us) FROM media_streams WHERE version_id = $v AND type = $t;";
+        cmd.Parameters.AddWithValue("$v", versionId);
+        cmd.Parameters.AddWithValue("$t", type);
+        var result = cmd.ExecuteScalar();
+        return result is null or DBNull ? null : (long)result;
+    }
+
     /// <summary>버전의 스트림 타입별 실제 종료 시각(µs) — 지문·커버리지 검증의 길이 근거. 없으면 null.</summary>
     public static long? EndUs(Database db, string versionId, string type)
     {

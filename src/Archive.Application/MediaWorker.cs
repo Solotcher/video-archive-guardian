@@ -106,6 +106,28 @@ public sealed class MediaWorker
         return stdout;
     }
 
+    /// <summary>
+    /// P1-013 Stage 11 — 구간 dense gray 프레임 추출(seek+제한 구간). 경계 정밀 재검증용이며
+    /// stderr를 함께 반환한다(-v error이므로 출력이 비어있지 않으면 decode 오류 근거).
+    /// </summary>
+    public (byte[] Frames, string Stderr) ExtractGrayFramesDense(
+        string mediaPath, double startSeconds, double durationSeconds, double framesPerSecond, CancellationToken ct = default)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var (stdout, stderr) = Run(_ffmpegPath,
+        [
+            "-v", "error",
+            "-ss", startSeconds.ToString(inv),
+            "-i", mediaPath,
+            "-t", durationSeconds.ToString(inv),
+            "-vf", $"fps={framesPerSecond.ToString(inv)},scale=16:16",
+            "-f", "rawvideo",
+            "-pix_fmt", "gray",
+            "-",
+        ], _maxOutputBytes, ct);
+        return (stdout, stderr);
+    }
+
     /// <summary>공통 격리 실행기 — bounded stdout, timeout, cancellation, exit code 검증.</summary>
     internal (byte[] Stdout, string Stderr) Run(
         string exe, IReadOnlyList<string> args, long maxOutputBytes, CancellationToken ct)

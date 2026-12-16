@@ -29,7 +29,7 @@ public sealed class AnalysisPipeline
     public AnalysisReport Analyze(IReadOnlyList<string> roots, AnalysisMode mode = AnalysisMode.Quick, CancellationToken cancellation = default)
     {
         var scanner = new Scanner(_db);
-        int files = 0, failed = 0, fingerprintCandidates = 0, crossConflicts = 0;
+        int files = 0, failed = 0, fingerprintCandidates = 0, crossConflicts = 0, verifiedPromotions = 0;
         foreach (var root in roots)
         {
             var rootId = scanner.RegisterRoot(root);
@@ -106,6 +106,9 @@ public sealed class AnalysisPipeline
 
             // P1-013 — Stage 10(부분 중복 구간 산출): 실제 길이 근거와 결합해 후보 구간 기록(Verified 승격은 Stage 11).
             new SpanCoverageWriter(_db).Write(cancellation);
+
+            // P1-013 — Stage 11(후보 경계 정밀 분석): 경계·내부 dense 재검증 통과분만 VERIFIED 승격(fail closed).
+            verifiedPromotions = new BoundaryPrecisionAnalyzer(_db, worker).Analyze(cancellation).Promoted;
         }
         var groups = new List<ExactGroupReport>();
         using (var cmd = _db.Connection.CreateCommand())
@@ -150,7 +153,8 @@ public sealed class AnalysisPipeline
             .ToList();
 
         return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: failed,
-            FingerprintCandidates: fingerprintCandidates, CrossConflicts: crossConflicts);
+            FingerprintCandidates: fingerprintCandidates, CrossConflicts: crossConflicts,
+            VerifiedPromotions: verifiedPromotions);
     }
 
     /// <summary>
@@ -216,4 +220,5 @@ public sealed record AnalysisReport(
     int Unresolved,
     int Failed,
     int FingerprintCandidates,
-    int CrossConflicts);
+    int CrossConflicts,
+    int VerifiedPromotions);
