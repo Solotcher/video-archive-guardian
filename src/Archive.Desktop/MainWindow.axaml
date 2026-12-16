@@ -1,11 +1,54 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Archive.Desktop.ViewModels"
+        xmlns:app="using:Archive.Application"
         x:Class="Archive.Desktop.MainWindow"
         Title="Video Archive Guardian — 읽기 전용 분석"
-        Width="900" Height="600">
-    <Grid Margin="12" RowDefinitions="Auto,*,Auto">
+        Width="1000" Height="720">
+    <Grid Margin="12" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto">
         <TextBlock Grid.Row="0" Text="읽기 전용 분석 모드 — 파일 작업 없음 (INV-04)" FontWeight="Bold" Margin="0,0,0,8" />
-        <ListBox Grid.Row="1" x:Name="ResultsList" />
-        <TextBlock Grid.Row="2" Text="Phase 1 — 격리/삭제 UI는 별도 승인 후 제공됩니다 (T061)" Margin="0,8,0,0" />
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+            <TextBox x:Name="RootInput" Width="560" Watermark="분석할 폴더 경로" />
+            <Button x:Name="AddRootButton" Content="폴더 추가" Click="OnAddRoot" />
+            <ComboBox x:Name="ModeBox" Width="120" SelectedIndex="1">
+                <ComboBoxItem Content="Quick" />
+                <ComboBoxItem Content="Balanced" />
+                <ComboBoxItem Content="Deep" />
+            </ComboBox>
+            <Button x:Name="RunButton" Content="분석 실행" Click="OnRun" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+            <TextBlock x:Name="StatusText" FontWeight="Bold" Text="대기" />
+        </StackPanel>
+
+        <ListBox Grid.Row="3" x:Name="RootsList" MinHeight="60" MaxHeight="100" Margin="0,0,0,8" />
+
+        <ItemsControl Grid.Row="4" x:Name="SummaryList" Margin="0,0,0,8">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:AnalysisSummaryRow">
+                    <Grid ColumnDefinitions="200,*">
+                        <TextBlock Grid.Column="0" Text="{Binding Metric}" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1" Text="{Binding Value}" />
+                    </Grid>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <ListBox Grid.Row="5" x:Name="RecommendationsList" MinHeight="180">
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="app:RetentionRecommendation">
+                    <Grid ColumnDefinitions="220,220,*">
+                        <TextBlock Grid.Column="0" Text="{Binding Decision}" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1" Text="{Binding Reason}" />
+                        <TextBlock Grid.Column="2" Text="{Binding Path}" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <TextBlock Grid.Row="6" Margin="0,8,0,0" TextWrapping="Wrap"
+                   Text="Phase 1 — 격리·삭제·복구 UI는 별도 사용자 승인 경로(승인 digest 대조)에서만 제공됩니다. 본 화면에는 파일 변경 명령이 없습니다 (T061·INV-04)." />
     </Grid>
 </Window>

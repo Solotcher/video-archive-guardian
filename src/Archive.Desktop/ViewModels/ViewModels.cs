@@ -10,6 +10,142 @@ public sealed record RootItem(string Path);
 
 public sealed record CandidateRow(string VersionId, string Path, string Decision, string ReasonCode, double? CoverageRatio);
 
+/// <summary>P1-014 — 분석 요약 행(지표명·값). 한글 UI(next3 §487).</summary>
+public sealed record AnalysisSummaryRow(string Metric, string Value);
+
+/// <summary>
+/// P1-014 v1 — 실제 분석 결과와 UI를 연결하는 ViewModel(next3 §9).
+/// - AnalysisPipeline(읽기 전용)을 UI 스레드 밖(Task.Run)에서 실행한다 — 장시간 동기 I/O 차단 금지(§483).
+/// - 진행률·ETA는 측정되지 않았으므로 미산출을 그대로 표시한다(허위 표시 금지 — §485·486).
+/// - 오류는 ErrorMessage로 표시(예외 전파 금지 — §13 안정성 우선).
+/// - 파일 변경 명령은 포함하지 않는다 — 격리·삭제·복구는 승인 경로(QuarantineViewModel)로 분리(§490).
+/// </summary>
+public sealed class AnalysisViewModel
+{
+    private readonly Func<AnalysisMode, CancellationToken, Task<AnalysisReport>> _runAnalysis;
+    private readonly List<RootItem> _roots = [];
+    private IReadOnlyList<RetentionRecommendation> _recommendations = [];
+
+    /// <summary>실제 파이프라인으로 생성한다(폴더당 등록 루트 집합으로 단일 실행).</summary>
+    public AnalysisViewModel(Database db)
+        : this((mode, ct) => Task.Run(() => new AnalysisPipeline(db).Analyze([.. CurrentRoots(db)], mode, ct), ct))
+    {
+    }
+
+    /// <summary>테스트·대체 실행기 주입용.</summary>
+    public AnalysisViewModel(Func<AnalysisMode, CancellationToken, Task<AnalysisReport>> runAnalysis)
+    {
+        _runAnalysis = runAnalysis;
+    }
+
+    private static List<string> CurrentRoots(Database db)
+    {
+        var roots = new List<string>();
+        using var cmd = db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT path FROM roots ORDER BY root_id;";
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            roots.Add(r.GetString(0));
+        }
+        return roots;
+    }
+
+    public IReadOnlyList<RootItem> Roots => _roots;
+
+    public bool IsRunning { get; private set; }
+
+    public string StatusText { get; private set; } = "대기";
+
+    /// <summary>측정된 진행률이 없으므로 항상 null — UI는 Unknown 표시(§486).</summary>
+    public double? ProgressPercent => null;
+
+    public string ErrorMessage { get; private set; } = string.Empty;
+
+    public IReadOnlyList<AnalysisSummaryRow> Summary { get; private set; } = [];
+
+    public IReadOnlyList<RetentionRecommendation> Recommendations => _recommendations;
+
+    public string ReadOnlyNotice { get; } =
+        "읽기 전용 분석 모드 — 파일 작업 없음. 격리는 별도 사용자 승인 후에만 수행됩니다(INV-04).";
+
+    public void AddRoot(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (_roots.Any(r => string.Equals(r.Path, full, StringComparison.OrdinalIgnoreCase)))
+        {
+            ErrorMessage = "이미 등록된 경로입니다.";
+            return;
+        }
+        _roots.Add(new RootItem(full));
+        ErrorMessage = string.Empty;
+    }
+
+    public async Task RunAsync(AnalysisMode mode, CancellationToken ct = default)
+    {
+        if (IsRunning)
+        {
+            ErrorMessage = "분석이 이미 실행 중입니다.";
+            return;
+        }
+        if (_roots.Count == 0)
+        {
+            ErrorMessage = "등록된 분석 폴더가 없습니다.";
+            return;
+        }
+        var missing = _roots.FirstOrDefault(r => !Directory.Exists(r.Path));
+        if (missing is not null)
+        {
+            ErrorMessage = $"경로가 존재하지 않습니다: {missing.Path}";
+            return;
+        }
+
+        ErrorMessage = string.Empty;
+        IsRunning = true;
+        StatusText = "분석 실행 중 — 진행률·ETA 미산출";
+        Summary = [];
+        _recommendations = [];
+        try
+        {
+            var report = await _runAnalysis(mode, ct).ConfigureAwait(false);
+            Summary = BuildSummary(report);
+            _recommendations = report.Retentions;
+            StatusText = $"완료 — 검증 구간 {report.Coverage.VerifiedIntervals}개 / {report.Coverage.VerifiedTotalUs / 1_000_000.0:F1}s (진행률·ETA 미산출)";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = "취소됨";
+        }
+        catch (Exception e)
+        {
+            ErrorMessage = $"분석 실패: {e.Message}";
+            StatusText = "실패";
+        }
+        finally
+        {
+            IsRunning = false;
+        }
+    }
+
+    /// <summary>보고서 → 한글 요약 행(순수 — 단위 테스트 대상).</summary>
+    public static IReadOnlyList<AnalysisSummaryRow> BuildSummary(AnalysisReport report)
+    {
+        var rows = new List<AnalysisSummaryRow>
+        {
+            new("분석 파일 수", report.Files.ToString()),
+            new("정확 중복 그룹", report.ExactGroups.Count.ToString()),
+            new("지문 후보 쌍", report.FingerprintCandidates.ToString()),
+            new("교차 상충 쌍", report.CrossConflicts.ToString()),
+            new("검증 승격 구간", report.VerifiedPromotions.ToString()),
+            new("트랙 충돌 쌍", report.TrackConflicts.ToString()),
+            new("품질 실측 쌍", report.MeasuredPairs.ToString()),
+            new("검증 구간", $"{report.Coverage.VerifiedIntervals}개 / {report.Coverage.VerifiedTotalUs / 1_000_000.0:F1}s (후보 {report.Coverage.CandidateIntervals}개)"),
+            new("미분석·실패 파일", (report.Unresolved + report.Failed).ToString()),
+        };
+        return rows;
+    }
+}
+
 /// <summary>
 /// §13 Scan control ViewModel — 읽기 전용 스캔 제어 (INV-04: 파일 작업 명령 없음).
 /// - 오류는 ErrorMessage로 표시(예외 전파 금지 — §13 안정성 우선)
