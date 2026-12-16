@@ -61,9 +61,10 @@ public static class BoundaryDecider
         {
             return new BoundaryDecision(false, candidateStartUs, candidateEndUs, "종료 경계 미확정(윈도우 경계 도달) — 승격 보류");
         }
-        // 보수 축소 — dense 관측 하한만 남긴다(제거 가능성 판단에 보수적 구간 하한: PRD §8.2)
-        var newStart = Math.Max(candidateStartUs, firstHit);
-        var newEnd = Math.Min(candidateEndUs, lastHit);
+        // dense 관측 [firstHit, lastHit]이 정밀 검증 결과다 — 후보 경계가 관측보다 좁으면 관측이 우선한다
+        // (sparse 근거를 dense보다 우대하지 않는다). 축소는 firstHit > 후보 시작일 때만 자연히 일어난다.
+        var newStart = firstHit;
+        var newEnd = lastHit;
         if (newEnd - newStart < MinSpanUs)
         {
             return new BoundaryDecision(false, candidateStartUs, candidateEndUs, "보수 축소 구간 과소 — 승격 보류");
@@ -110,6 +111,41 @@ internal static class BoundaryProber
             }
         }
         return (hits, stderrX.Length > 0 || stderrY.Length > 0);
+    }
+
+    /// <summary>
+    /// 정렬된 히트 시각을 maxGap 이내 인접으로 연결한 런들 중 최장 [시작, 끝].
+    /// 갭을 무조건 연결하지 않는다(PRD §8.2) — 검증되지 않은 중간 구간을 표현에 포함하지 않는다.
+    /// </summary>
+    public static (long StartUs, long EndUs)? LongestRunUs(List<long> hits, long maxGapUs)
+    {
+        if (hits.Count == 0)
+        {
+            return null;
+        }
+        long bestStart = hits[0], bestEnd = hits[0], bestLen = 0;
+        long runStart = hits[0], runLast = hits[0];
+        for (int i = 1; i < hits.Count; i++)
+        {
+            if (hits[i] - runLast <= maxGapUs)
+            {
+                runLast = hits[i];
+            }
+            else
+            {
+                if (runLast - runStart >= bestLen)
+                {
+                    bestLen = runLast - runStart;
+                    (bestStart, bestEnd) = (runStart, runLast);
+                }
+                runStart = runLast = hits[i];
+            }
+        }
+        if (runLast - runStart >= bestLen)
+        {
+            (bestStart, bestEnd) = (runStart, runLast);
+        }
+        return (bestStart, bestEnd);
     }
 
     private static List<ulong> Hashes(byte[] raw)
@@ -276,9 +312,11 @@ public sealed class BoundaryPrecisionAnalyzer
         }
         var (hits, decodeError) = BoundaryProber.MatchedTimesUs(_worker, pathX, pathY, ws, ys, we - ws,
             DenseFramesPerSecond, _threshold, ct);
+        // 최장 연속 런만 근거로 — 큰 갭을 연결해 검증 안 된 중간을 구간에 포함하지 않는다(PRD §8.2).
+        var run = BoundaryProber.LongestRunUs(hits, maxGapUs: (long)(1_500_000 / DenseFramesPerSecond));
         return (new BoundaryRun(
-            hits.Count > 0 ? hits[0] : null,
-            hits.Count > 0 ? hits[^1] : null,
+            run is null ? null : run.Value.StartUs,
+            run is null ? null : run.Value.EndUs,
             ws, we, xStart, xEnd), decodeError);
     }
 

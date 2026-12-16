@@ -30,6 +30,7 @@ public sealed class AnalysisPipeline
     {
         var scanner = new Scanner(_db);
         int files = 0, failed = 0, fingerprintCandidates = 0, crossConflicts = 0, verifiedPromotions = 0, trackConflicts = 0;
+        var partialRecommendations = new List<RetentionRecommendation>();
         foreach (var root in roots)
         {
             var rootId = scanner.RegisterRoot(root);
@@ -112,6 +113,10 @@ public sealed class AnalysisPipeline
 
             // P1-013 — Stage 12(트랙·품질 비교): 트랙 구성 비교+Stage 8 오디오 근거 격상, 대리 품질 기록(판정은 Stage 13).
             trackConflicts = new TrackQualityComparer(_db).Compare(cancellation).Conflicts;
+
+            // P1-013 — Stage 13(보존 권장·검토 상태 생성): 부분 중복 쌍의 VERIFIED 커버리지·트랙·내용 근거로
+            // REVIEW/HOLD/격리 후보를 산정한다(읽기 전용 dry-run — 실행 아님).
+            partialRecommendations = new PartialDuplicatePlanner(_db).CreatePartialDryRunPlan(cancellation);
         }
         var groups = new List<ExactGroupReport>();
         using (var cmd = _db.Connection.CreateCommand())
@@ -152,6 +157,7 @@ public sealed class AnalysisPipeline
                 PathOf(i.VersionId) ?? "(경로 없음)",
                 i.Action == PlanItemAction.Keep ? "KEEP" : "QUARANTINE_CANDIDATE",
                 i.ReasonCode))
+            .Concat(partialRecommendations)
             .OrderBy(x => x.Path, StringComparer.Ordinal)
             .ToList();
 

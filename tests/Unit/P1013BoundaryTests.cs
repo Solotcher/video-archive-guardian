@@ -266,13 +266,36 @@ public class P1013BoundaryTests : IDisposable
     {
         // sparse(1fps) 후보 끝 18s보다 dense 히트가 19.8s까지 이어지고 윈도우 끝(20s)이
         // 파일 끝(20.05s)에 근접 — 내용이 사실상 파일 끝까지 이어짐(PRD §8.2 마지막 프레임 고려).
-        // 경계는 후보 끝 18s(관측 하한)로 보수 축소되어 승격된다.
+        // 경계는 dense 관측(lastHit)으로 확정된다.
         var d = BoundaryDecider.Decide(0, 18_000_000,
             Run(0, 2_000_000, 0, 1_900_000, 0, 20_050_000),
             Run(16_000_000, 20_000_000, 16_000_000, 19_800_000, 0, 20_050_000),
             [true, true, true], false);
         Assert.True(d.Promoted, d.Reason);
-        Assert.Equal(18_000_000, d.EndUs); // 관측 하한 — candidate 끝 유지(보수)
+        Assert.Equal(19_800_000, d.EndUs); // dense 관측 하한
+    }
+
+    [Fact]
+    public void 판정기는_dense_관측으로_후보보다_넓은_경계를_확정한다()
+    {
+        // 후보 끝 18s는 sparse(1fps) 마지막 히트일 뿐 — dense가 19.8s까지 대응을 확인하면
+        // 정밀 검증 구간은 관측 [firstHit, lastHit]이다(경계 재검증의 결과).
+        var d = BoundaryDecider.Decide(0, 18_000_000,
+            Run(0, 2_000_000, 0, 1_900_000, 0, 20_050_000),
+            Run(16_000_000, 20_000_000, 16_000_000, 19_800_000, 0, 20_050_000),
+            [true, true, true], false);
+        Assert.True(d.Promoted, d.Reason);
+        Assert.Equal(19_800_000, d.EndUs);
+    }
+
+    [Fact]
+    public void 최장_런_분리는_큰_갭을_연결하지_않는다()
+    {
+        // 히트 [0..0.5s] · [1.7..2.0s] — 1.2s 갭을 연결하면 검증 안 된 중간이 구간에 포함된다
+        var hits = new List<long> { 0, 100_000, 200_000, 300_000, 400_000, 1_700_000, 1_800_000, 1_900_000, 2_000_000 };
+        var run = BoundaryProber.LongestRunUs(hits, maxGapUs: 250_000)!.Value;
+        Assert.Equal(0, run.StartUs);
+        Assert.Equal(400_000, run.EndUs);
     }
 
     private string CreateVideo(string name, string? audio = "anoisesrc=d=20:c=pink:r=48000:seed=1", int width = 160, int height = 90, double duration = 20, string source = "testsrc2")
