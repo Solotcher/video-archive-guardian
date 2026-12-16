@@ -29,7 +29,7 @@ public sealed class AnalysisPipeline
     public AnalysisReport Analyze(IReadOnlyList<string> roots, AnalysisMode mode = AnalysisMode.Quick, CancellationToken cancellation = default)
     {
         var scanner = new Scanner(_db);
-        int files = 0, failed = 0, fingerprintCandidates = 0, crossConflicts = 0, verifiedPromotions = 0, trackConflicts = 0;
+        int files = 0, failed = 0, fingerprintCandidates = 0, crossConflicts = 0, verifiedPromotions = 0, trackConflicts = 0, measuredPairs = 0;
         var partialRecommendations = new List<RetentionRecommendation>();
         foreach (var root in roots)
         {
@@ -117,6 +117,10 @@ public sealed class AnalysisPipeline
             // P1-013 — Stage 13(보존 권장·검토 상태 생성): 부분 중복 쌍의 VERIFIED 커버리지·트랙·내용 근거로
             // REVIEW/HOLD/격리 후보를 산정한다(읽기 전용 dry-run — 실행 아님).
             partialRecommendations = new PartialDuplicatePlanner(_db).CreatePartialDryRunPlan(cancellation);
+
+            // P1-015(실제 품질 평가): VERIFIED 쌍의 동일 시간축 구간을 FFmpeg 실측(VMAF·block/blur·오디오 레벨) —
+            // 측정 실패는 Stage 12 대리 근거 유지. 판정 근거일 뿐 자동 보존 결정에 쓰이지 않는다(PRD §9.3).
+            measuredPairs = new QualityMeasurer(_db, worker).Measure(cancellation).MeasuredPairs;
         }
         var groups = new List<ExactGroupReport>();
         using (var cmd = _db.Connection.CreateCommand())
@@ -164,7 +168,7 @@ public sealed class AnalysisPipeline
         return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: failed,
             FingerprintCandidates: fingerprintCandidates, CrossConflicts: crossConflicts,
             VerifiedPromotions: verifiedPromotions, TrackConflicts: trackConflicts,
-            Coverage: CoverageSummaryOf());
+            MeasuredPairs: measuredPairs, Coverage: CoverageSummaryOf());
     }
 
     /// <summary>
@@ -265,4 +269,5 @@ public sealed record AnalysisReport(
     int CrossConflicts,
     int VerifiedPromotions,
     int TrackConflicts,
+    int MeasuredPairs,
     CoverageSummary Coverage);

@@ -128,6 +128,47 @@ public sealed class MediaWorker
         return (stdout, stderr);
     }
 
+    /// <summary>
+    /// P1-015 — 구간 제한 단일 입력 필터 실행(blockdetect·blurdetect·volumedetect 등). 측정 로그는
+    /// info/stats 레벨이므로 -v info로 실행해 stderr를 반환한다. 도구 실패는 MediaToolException.
+    /// </summary>
+    public string RunSegmentFilter(
+        string mediaPath, string filterArgument, double startSeconds, double durationSeconds,
+        bool audio, CancellationToken ct = default)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var (_, stderr) = Run(_ffmpegPath,
+        [
+            "-hide_banner", "-v", "info",
+            "-ss", startSeconds.ToString(inv),
+            "-i", mediaPath,
+            "-t", durationSeconds.ToString(inv),
+            audio ? "-af" : "-vf", filterArgument,
+            "-f", "null", "-",
+        ], _maxOutputBytes, ct);
+        return stderr;
+    }
+
+    /// <summary>
+    /// P1-015 — 두 입력의 정렬 구간 VMAF 실측(libvmaf). 프레임 정렬을 위해 양쪽을 동일 해상도·fps로
+    /// 통일한 뒤 비교한다. 측정 로그(stderr)를 반환한다.
+    /// </summary>
+    public string RunVmaf(
+        string pathA, string pathB, int width, int height,
+        double startA, double startB, double durationSeconds, CancellationToken ct = default)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var (_, stderr) = Run(_ffmpegPath,
+        [
+            "-hide_banner", "-v", "info",
+            "-ss", startA.ToString(inv), "-i", pathA,
+            "-ss", startB.ToString(inv), "-i", pathB,
+            "-lavfi", $"[0:v]scale={width}:{height},fps=30[a];[1:v]scale={width}:{height},fps=30[b];[a][b]libvmaf",
+            "-f", "null", "-",
+        ], _maxOutputBytes, ct);
+        return stderr;
+    }
+
     /// <summary>공통 격리 실행기 — bounded stdout, timeout, cancellation, exit code 검증.</summary>
     internal (byte[] Stdout, string Stderr) Run(
         string exe, IReadOnlyList<string> args, long maxOutputBytes, CancellationToken ct)

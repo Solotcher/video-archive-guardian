@@ -37,6 +37,7 @@ Console.WriteLine($"지문 후보 쌍      : {report.FingerprintCandidates}");
 Console.WriteLine($"정밀 검증 승격    : {report.VerifiedPromotions}");
 Console.WriteLine($"트랙 충돌 쌍      : {report.TrackConflicts}");
 Console.WriteLine($"검증 구간         : {report.Coverage.VerifiedIntervals}개 / {report.Coverage.VerifiedTotalUs / 1_000_000.0:F1}s (후보 {report.Coverage.CandidateIntervals}개)");
+Console.WriteLine($"품질 실측 쌍      : {report.MeasuredPairs}");
 foreach (var g in report.ExactGroups)
 {
     Console.WriteLine($"  [{g.Key}]");

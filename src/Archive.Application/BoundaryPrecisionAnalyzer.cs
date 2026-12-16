@@ -247,7 +247,7 @@ public sealed class BoundaryPrecisionAnalyzer
 
         var promoted = 0;
         var covered = new List<(long S, long E)>(); // 이번 실행에서 검증 완료(또는 기존 VERIFIED) 범위
-        foreach (var (cs, ce, off) in OverlappingSegments(row.VersionId, other, row.StartUs, row.EndUs))
+        foreach (var (cs, ce, off) in SpanSegments.Overlapping(_db, row.VersionId, other, row.StartUs, row.EndUs))
         {
             ct.ThrowIfCancellationRequested();
             if (ce - cs < BoundaryDecider.MinSpanUs
@@ -360,41 +360,6 @@ public sealed class BoundaryPrecisionAnalyzer
             probes.Add(hits.Count >= Math.Ceiling(expected * InteriorMatchRatio));
         }
         return new InteriorProbe(probes, decodeError);
-    }
-
-    /// <summary>구간과 겹치는 정렬 세그먼트의 X축 교집합 범위와 오프셋(Y시각 − X시각) 목록 — 겹침 내림차순(결정적).</summary>
-    private List<(long CsX, long CeX, long Off)> OverlappingSegments(string x, string y, long startUs, long endUs)
-    {
-        var segments = new List<(long CsX, long CeX, long Off, long Overlap)>();
-        using var cmd = _db.Connection.CreateCommand();
-        cmd.CommandText = """
-            SELECT version_a, version_b, a_start_us, a_end_us, b_start_us, b_end_us
-            FROM match_spans
-            WHERE (version_a = $x AND version_b = $y) OR (version_a = $y AND version_b = $x);
-            """;
-        cmd.Parameters.AddWithValue("$x", x);
-        cmd.Parameters.AddWithValue("$y", y);
-        using var r = cmd.ExecuteReader();
-        while (r.Read())
-        {
-            var a = r.GetString(0);
-            var aStart = r.GetInt64(2);
-            var aEnd = r.GetInt64(3);
-            var bStart = r.GetInt64(4);
-            var bEnd = r.GetInt64(5);
-            var off = a == x ? bStart - aStart : aStart - bStart;
-            var (sx0, sx1) = a == x ? (aStart, aEnd) : (bStart, bEnd);
-            var cs = Math.Max(startUs, sx0);
-            var ce = Math.Min(endUs, sx1);
-            if (ce > cs)
-            {
-                segments.Add((cs, ce, off, ce - cs));
-            }
-        }
-        return segments
-            .OrderByDescending(s => s.Overlap).ThenBy(s => s.CsX).ThenBy(s => s.Off)
-            .Select(s => (s.CsX, s.CeX, s.Off))
-            .ToList();
     }
 
     /// <summary>VERIFIED 행 추가(중복 스킵 — 재검증 멱등). 실제 삽입 시 true.</summary>
