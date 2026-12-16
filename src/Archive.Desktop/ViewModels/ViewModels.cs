@@ -11,8 +11,32 @@ public sealed record RootItem(string Path);
 
 public sealed record CandidateRow(string VersionId, string Path, string Decision, string ReasonCode, double? CoverageRatio);
 
-/// <summary>P1-014 — 타임라인 구간(유형·범위). UNKNOWN은 미분석을 뜻한다(불일치 검증 미수행 — INV-01).</summary>
-public sealed record TimelineSegment(string Kind, long StartUs, long EndUs);
+/// <summary>P1-014 — 타임라인 구간(유형·범위). UNKNOWN은 미분석을 뜻한다(불일치 검증 미수행 — INV-01).
+/// 사람이 읽는 시각(0:08.0)과 유형 색은 UI 표시용이다.</summary>
+public sealed record TimelineSegment(string Kind, long StartUs, long EndUs)
+{
+    public string KindColor => Kind switch
+    {
+        "VERIFIED" => "#3FB27F",
+        "CANDIDATE" => "#D9A441",
+        _ => "#8A8F98",
+    };
+
+    public string KindText => Kind switch
+    {
+        "VERIFIED" => "정밀 검증",
+        "CANDIDATE" => "후보",
+        _ => "미분석",
+    };
+
+    public string RangeText => $"{Format(StartUs)} – {Format(EndUs)}";
+
+    private static string Format(long us)
+    {
+        var ts = TimeSpan.FromMicroseconds(us);
+        return $"{(int)ts.TotalMinutes}:{ts.Seconds:D2}.{ts.Milliseconds / 100:D1}";
+    }
+}
 
 /// <summary>
 /// P1-014 — 타임라인 비교 ViewModel(next3 §460 "타임라인 비교 화면").
@@ -132,6 +156,9 @@ public sealed class TimelineViewModel
     }
 }
 
+/// <summary>P1-014 — 보존 권장 표시 행 — 결정·근거를 사람이 읹는 말로 변환한다(§487 한글 UI).</summary>
+public sealed record RecommendDisplayRow(string Decision, string DecisionText, string Reason, string ReasonText, string Path, string DotColor);
+
 /// <summary>P1-014 — 분석 요약 행(지표명·값). 한글 UI(next3 §487).</summary>
 public sealed record AnalysisSummaryRow(string Metric, string Value);
 
@@ -188,6 +215,9 @@ public sealed class AnalysisViewModel
 
     public IReadOnlyList<RetentionRecommendation> Recommendations => _recommendations;
 
+    /// <summary>권장 목록의 표시 행 — 결정·근거를 사람이 읹는 말과 상태 점 색으로 변환한다.</summary>
+    public IReadOnlyList<RecommendDisplayRow> DisplayRecommendations { get; private set; } = [];
+
     public string ReadOnlyNotice { get; } =
         "읽기 전용 분석 모드 — 파일 작업 없음. 격리는 별도 사용자 승인 후에만 수행됩니다(INV-04).";
 
@@ -232,6 +262,7 @@ public sealed class AnalysisViewModel
             var report = await _runAnalysis(mode, ct).ConfigureAwait(false);
             Summary = BuildSummary(report);
             _recommendations = report.Retentions;
+            DisplayRecommendations = report.Retentions.Select(ToDisplayRow).ToList();
             StatusText = $"완료 — 검증 구간 {report.Coverage.VerifiedIntervals}개 / {report.Coverage.VerifiedTotalUs / 1_000_000.0:F1}s (진행률·ETA 미산출)";
         }
         catch (OperationCanceledException)
@@ -248,6 +279,46 @@ public sealed class AnalysisViewModel
             IsRunning = false;
         }
     }
+
+    /// <summary>권장 행 → 표시 행(결정·근거를 사람이 읹는 말로 — PRD §15 reason 코드의 UI 표현).</summary>
+    internal static RecommendDisplayRow ToDisplayRow(RetentionRecommendation r) => new(
+        r.Decision,
+        DecisionText(r.Decision),
+        r.Reason,
+        ReasonText(r.Reason),
+        r.Path,
+        DotColor(r.Decision));
+
+    private static string DecisionText(string decision) => decision switch
+    {
+        "KEEP" => "유지",
+        "QUARANTINE_CANDIDATE" => "격리 후보",
+        "REVIEW" => "검토 필요",
+        "HOLD" => "보류",
+        _ => decision,
+    };
+
+    private static string ReasonText(string reason) => reason switch
+    {
+        "PARTIAL_FULLY_COVERED" => "다른 영상이 이 영상 전체를 포괄합니다",
+        "PARTIAL_KEEPER" => "이 영상이 격리 후보의 내용을 포괄합니다",
+        "PARTIAL_COVERAGE_INCOMPLETE" => "일치 구간 검증이 부족합니다 — 재분석하거나 검토하세요",
+        "TRACK_MISMATCH" => "트랙 구성이 서로 다릅니다 — 수동 확인이 필요합니다",
+        "TRACK_CONTENT_UNVERIFIED" => "오디오 일치 여부가 검증되지 않았습니다 — HOLD 유지",
+        "EXACT_MATCH" => "바이트가 완전히 동일한 복제본입니다",
+        "BACKUP_POLICY" => "백업 정책에 따라 유지됩니다",
+        "PROTECTED" => "보호 대상 파일입니다",
+        "KEEPER" => "동일 그룹의 보존 기준 파일입니다",
+        _ => reason,
+    };
+
+    private static string DotColor(string decision) => decision switch
+    {
+        "KEEP" => "#3FB27F",
+        "QUARANTINE_CANDIDATE" => "#D96C5F",
+        "REVIEW" => "#D9A441",
+        _ => "#8A8F98",
+    };
 
     /// <summary>보고서 → 한글 요약 행(순수 — 단위 테스트 대상).</summary>
     public static IReadOnlyList<AnalysisSummaryRow> BuildSummary(AnalysisReport report)

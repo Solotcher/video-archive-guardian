@@ -2,7 +2,9 @@ using Archive.Application;
 using Archive.Desktop.ViewModels;
 using Archive.Storage;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 
 namespace Archive.Desktop;
 
@@ -17,41 +19,15 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         // 분석 DB — 사용자 데이터 폴더(읽기 전용 분석 결과 저장 위치)
-        var dataDir = Path.Combine(
+        var dataDir = System.IO.Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "VideoArchiveGuardian");
         Directory.CreateDirectory(dataDir);
-        _db = Database.Open(Path.Combine(dataDir, "analysis.db"));
+        _db = Database.Open(System.IO.Path.Combine(dataDir, "analysis.db"));
 
         _viewModel = new AnalysisViewModel(_db);
         _timeline = new TimelineViewModel(_db);
         RefreshUi();
-    }
-
-    private void OnTimelineVersionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (this.FindControl<ComboBox>("TimelineVersionBox")?.SelectedItem is string version)
-        {
-            _timeline.Select(version);
-            if (this.FindControl<TextBlock>("StatusText") is { } status)
-            {
-                status.Text = $"타임라인 — 전체 길이 {_timeline.DurationUs / 1_000_000.0:F1}s";
-            }
-            if (this.FindControl<ItemsControl>("TimelineList") is { } list)
-            {
-                list.ItemsSource = _timeline.Segments;
-            }
-        }
-    }
-
-    private void OnMapAToB(object? sender, RoutedEventArgs e)
-    {
-        if (this.FindControl<TextBox>("MapInput")?.Text is { } input
-            && long.TryParse(input, out var aTime)
-            && this.FindControl<TextBlock>("MapResult") is { } result)
-        {
-            result.Text = _timeline.MapAToB(aTime) is { } mapped ? $"B = {mapped:N0} µs" : "매핑 불가(세그먼트 밖)";
-        }
     }
 
     private void OnAddRoot(object? sender, RoutedEventArgs e)
@@ -99,13 +75,47 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnTimelineVersionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (this.FindControl<ComboBox>("TimelineVersionBox")?.SelectedItem is string version)
+        {
+            _timeline.Select(version);
+            if (this.FindControl<ItemsControl>("TimelineList") is { } list)
+            {
+                list.ItemsSource = _timeline.Segments;
+            }
+            if (this.FindControl<TextBlock>("TimelineEmpty") is { } empty)
+            {
+                empty.IsVisible = _timeline.Segments.Count == 0;
+            }
+        }
+    }
+
+    private void OnMapAToB(object? sender, RoutedEventArgs e)
+    {
+        if (this.FindControl<TextBox>("MapInput")?.Text is { } input
+            && long.TryParse(input, out var aTime)
+            && this.FindControl<TextBlock>("MapResult") is { } result)
+        {
+            result.Text = _timeline.MapAToB(aTime) is { } mapped ? $"B = {mapped:N0} µs" : "이 구간에서는 대응 시각이 없습니다";
+        }
+    }
+
     private void RefreshUi()
     {
         if (this.FindControl<TextBlock>("StatusText") is { } status)
         {
             status.Text = string.IsNullOrWhiteSpace(_viewModel.ErrorMessage)
                 ? _viewModel.StatusText
-                : $"{_viewModel.StatusText} — 오류: {_viewModel.ErrorMessage}";
+                : $"{_viewModel.StatusText} — {_viewModel.ErrorMessage}";
+        }
+        if (this.FindControl<Ellipse>("StatusDot") is { } dot)
+        {
+            dot.Fill = _viewModel.IsRunning
+                ? new SolidColorBrush(Color.Parse("#D9A441")) // 실행 중
+                : string.IsNullOrWhiteSpace(_viewModel.ErrorMessage)
+                    ? new SolidColorBrush(Color.Parse("#3FB27F"))
+                    : new SolidColorBrush(Color.Parse("#D96C5F")); // 오류
         }
         if (this.FindControl<ItemsControl>("SummaryList") is { } summary)
         {
@@ -113,7 +123,7 @@ public partial class MainWindow : Window
         }
         if (this.FindControl<ListBox>("RecommendationsList") is { } recs)
         {
-            recs.ItemsSource = _viewModel.Recommendations;
+            recs.ItemsSource = _viewModel.DisplayRecommendations;
         }
         if (this.FindControl<ListBox>("RootsList") is { } roots)
         {

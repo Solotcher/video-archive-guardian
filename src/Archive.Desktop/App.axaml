@@ -1,7 +1,22 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Archive.Desktop.App"
-             RequestedThemeVariant="Default">
+             RequestedThemeVariant="Dark">
+    <Application.Resources>
+        <!-- 언슬롭 토큰 — 그라파이트 중립 + 보존 초록 악센트(서고 세계) -->
+        <Color x:Key="SurfaceColor">#1C1E21</Color>
+        <Color x:Key="CardColor">#24272B</Color>
+        <Color x:Key="HairlineColor">#2E3237</Color>
+        <Color x:Key="TextPrimaryColor">#E7E9EC</Color>
+        <Color x:Key="TextSecondaryColor">#A6ACB5</Color>
+        <Color x:Key="AccentColor">#3FB27F</Color>
+        <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" />
+        <SolidColorBrush x:Key="CardBrush" Color="{StaticResource CardColor}" />
+        <SolidColorBrush x:Key="HairlineBrush" Color="{StaticResource HairlineColor}" />
+        <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
+        <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
+        <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+    </Application.Resources>
     <Application.Styles>
         <FluentTheme />
     </Application.Styles>

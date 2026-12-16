@@ -1,75 +1,123 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Archive.Desktop.ViewModels"
-        xmlns:app="using:Archive.Application"
         x:Class="Archive.Desktop.MainWindow"
         Title="Video Archive Guardian — 읽기 전용 분석"
-        Width="1000" Height="720">
-    <Grid Margin="12" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto">
-        <TextBlock Grid.Row="0" Text="읽기 전용 분석 모드 — 파일 작업 없음 (INV-04)" FontWeight="Bold" Margin="0,0,0,8" />
-
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
-            <TextBox x:Name="RootInput" Width="560" Watermark="분석할 폴더 경로" />
-            <Button x:Name="AddRootButton" Content="폴더 추가" Click="OnAddRoot" />
-            <ComboBox x:Name="ModeBox" Width="120" SelectedIndex="1">
-                <ComboBoxItem Content="Quick" />
-                <ComboBoxItem Content="Balanced" />
-                <ComboBoxItem Content="Deep" />
-            </ComboBox>
-            <Button x:Name="RunButton" Content="분석 실행" Click="OnRun" />
+        Width="1080" Height="800"
+        Background="{StaticResource SurfaceBrush}">
+    <Grid Margin="24" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" MaxWidth="1200">
+        <!-- 머리말 -->
+        <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,20">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Ellipse Width="10" Height="10" Fill="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="영상 보관함 분석" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+            </StackPanel>
+            <TextBlock Text="원본을 그대로 두고 중복·부분 중복·보존 권장을 찾습니다" Foreground="{StaticResource TextSecondaryBrush}" />
         </StackPanel>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
-            <TextBlock x:Name="StatusText" FontWeight="Bold" Text="대기" />
-        </StackPanel>
+        <!-- 분석 실행 카드 -->
+        <Border Grid.Row="1" Background="{StaticResource CardBrush}" CornerRadius="12" Padding="20" Margin="0,0,0,12">
+            <StackPanel Spacing="12">
+                <TextBlock Text="분석 실행" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBox x:Name="RootInput" Width="520" PlaceholderText="분석할 폴더 경로 (예: D:\Videos)" />
+                    <Button x:Name="AddRootButton" Content="폴더 추가" Click="OnAddRoot" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="모드" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" />
+                    <ComboBox x:Name="ModeBox" Width="140" SelectedIndex="1">
+                        <ComboBoxItem Content="빠른 검사 (이름·해시만)" />
+                        <ComboBoxItem Content="표준 (지문 생성 포함)" />
+                        <ComboBoxItem Content="정밀 (경계·품질까지)" />
+                    </ComboBox>
+                    <Button x:Name="RunButton" Content="분석 시작" Click="OnRun"
+                            Background="{StaticResource AccentBrush}" Foreground="#10130F" FontWeight="SemiBold" Padding="20,6" />
+                    <TextBlock Text="진행률·예상 시간은 분석이 끝나야 알 수 있습니다" VerticalAlignment="Center"
+                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" />
+                </StackPanel>
+                <TextBlock Text="이 화면은 원본을 절대 변경하지 않습니다. 격리·삭제는 별도 승인 경로에서만 동작합니다"
+                           Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" />
+            </StackPanel>
+        </Border>
 
-        <ListBox Grid.Row="3" x:Name="RootsList" MinHeight="60" MaxHeight="100" Margin="0,0,0,8" />
+        <!-- 상태 -->
+        <Border Grid.Row="2" Background="{StaticResource CardBrush}" CornerRadius="12" Padding="16,12" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                <TextBlock x:Name="StatusText" Text="대기 — 폴더를 추가하고 분석을 시작하세요" Foreground="{StaticResource TextPrimaryBrush}" />
+            </StackPanel>
+        </Border>
 
-        <ItemsControl Grid.Row="4" x:Name="SummaryList" Margin="0,0,0,8">
+        <!-- 요약 지표 카드 -->
+        <ItemsControl Grid.Row="3" x:Name="SummaryList" Margin="0,0,0,12">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <UniformGrid Columns="3" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:AnalysisSummaryRow">
-                    <Grid ColumnDefinitions="200,*">
-                        <TextBlock Grid.Column="0" Text="{Binding Metric}" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="1" Text="{Binding Value}" />
-                    </Grid>
+                    <Border Background="{StaticResource CardBrush}" CornerRadius="12" Padding="16" Margin="0,0,12,12">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{Binding Metric}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" />
+                            <TextBlock Text="{Binding Value}" FontSize="20" FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextPrimaryBrush}" FontFamily="Consolas" />
+                        </StackPanel>
+                    </Border>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <StackPanel Grid.Row="5" Spacing="4" Margin="0,8,0,0">
-            <TextBlock Text="타임라인 비교 — 구간 유형별 표시(UNKNOWN은 미분석)" FontWeight="Bold" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <ComboBox x:Name="TimelineVersionBox" Width="420" SelectionChanged="OnTimelineVersionChanged" />
-                <TextBox x:Name="MapInput" Width="160" Watermark="A 시각(µs)" />
-                <Button Content="B 대응 시각 탐색" Click="OnMapAToB" />
-                <TextBlock x:Name="MapResult" VerticalAlignment="Center" />
+        <!-- 타임라인 비교 -->
+        <Border Grid.Row="4" Background="{StaticResource CardBrush}" CornerRadius="12" Padding="20" Margin="0,0,0,12">
+            <StackPanel Spacing="12">
+                <TextBlock Text="타임라인 비교" Foreground="{StaticResource TextPrimaryBrush}" FontWeight="SemiBold" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <ComboBox x:Name="TimelineVersionBox" Width="480" SelectionChanged="OnTimelineVersionChanged" />
+                    <TextBox x:Name="MapInput" Width="140" PlaceholderText="A 시각 (µs)" />
+                    <Button Content="B 시각 찾기" Click="OnMapAToB" />
+                    <TextBlock x:Name="MapResult" VerticalAlignment="Center" Foreground="{StaticResource AccentBrush}" FontFamily="Consolas" />
+                </StackPanel>
+                <ItemsControl x:Name="TimelineList" MaxHeight="150">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:TimelineSegment">
+                            <Grid ColumnDefinitions="16,90,120,140" Margin="0,4">
+                                <Ellipse Grid.Column="0" Width="8" Height="8" Fill="{Binding KindColor}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding KindText}" Foreground="{StaticResource TextPrimaryBrush}" />
+                                <TextBlock Grid.Column="2" Text="{Binding RangeText}" FontFamily="Consolas" Foreground="{StaticResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Column="3" Text="{Binding Kind}" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="TimelineEmpty" Text="분석을 실행하면 여기에 구간이 표시됩니다. 초록은 검증 완료, 노랑은 후보, 회색은 아직 분석되지 않은 구간입니다"
+                           Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" />
             </StackPanel>
-            <ItemsControl x:Name="TimelineList" MaxHeight="160">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:TimelineSegment">
-                        <Grid ColumnDefinitions="110,140,140">
-                            <TextBlock Grid.Column="0" Text="{Binding Kind}" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="1" Text="{Binding StartUs}" />
-                            <TextBlock Grid.Column="2" Text="{Binding EndUs}" />
-                        </Grid>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </StackPanel>
+        </Border>
 
-        <ListBox Grid.Row="6" x:Name="RecommendationsList" MinHeight="150">
-            <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="app:RetentionRecommendation">
-                    <Grid ColumnDefinitions="220,220,*">
-                        <TextBlock Grid.Column="0" Text="{Binding Decision}" FontWeight="SemiBold" />
-                        <TextBlock Grid.Column="1" Text="{Binding Reason}" />
-                        <TextBlock Grid.Column="2" Text="{Binding Path}" TextTrimming="CharacterEllipsis" />
-                    </Grid>
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
+        <!-- 보존 권장 -->
+        <Border Grid.Row="5" Background="{StaticResource CardBrush}" CornerRadius="12" Padding="20">
+            <StackPanel Spacing="12">
+                <TextBlock Text="보존 권장" Foreground="{StaticResource TextPrimaryBrush}" FontWeight="SemiBold" />
+                <ListBox x:Name="RecommendationsList" Background="Transparent" MaxHeight="220">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:RecommendDisplayRow">
+                            <Grid ColumnDefinitions="16,110,*,*" Margin="0,4">
+                                <Ellipse Grid.Column="0" Width="8" Height="8" Fill="{Binding DotColor}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding DecisionText}" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" />
+                                <TextBlock Grid.Column="2" Text="{Binding ReasonText}" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="3" Text="{Binding Path}" Foreground="{StaticResource TextSecondaryBrush}"
+                                           FontFamily="Consolas" FontSize="12" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Text="권장은 참고용입니다 — 실제 격리·삭제는 별도 사용자 승인과 실행 경로에서만 일어납니다"
+                           Foreground="{StaticResource TextSecondaryBrush}" FontSize="12" />
+            </StackPanel>
+        </Border>
 
-        <TextBlock Grid.Row="7" Margin="0,8,0,0" TextWrapping="Wrap"
-                   Text="Phase 1 — 격리·삭제·복구 UI는 별도 사용자 승인 경로(승인 digest 대조)에서만 제공됩니다. 본 화면에는 파일 변경 명령이 없습니다 (T061·INV-04)." />
+        <TextBlock Grid.Row="6" Margin="0,12,0,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"
+                   Text="Video Archive Guardian · 읽기 전용 분석 모드 · 격리·삭제·복구는 승인 경로(GATE A)에서만 제공됩니다" />
     </Grid>
 </Window>
