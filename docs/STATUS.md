@@ -6,24 +6,25 @@
 
 ```text
 project_prd_version: 1.0
-phase: P1 개발 (next3.md — P1-013 파이프라인 전체 + P1-015 실제 품질 평가 완료)
-active_task: P1-014(실제 GUI) 착수 전
-state: 진행 (P1-013·P1-015 완료, P1-014 GUI → P1-016 통합·부하 → GATE B 잔여)
+phase: P1 개발 (next3.md — P1-013 전체 + P1-015 실측 품질 + P1-014 v1 UI 연결 완료)
+active_task: P1-014 잔여(사용자 상호작용 검증·나머지 화면) / P1-016 착수 전
+state: 진행 (P1-013·P1-015·P1-014 v1 완료, P1-014 잔여 → P1-016 → GATE B 잔여)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: CP-051 (P1-015 완료, HEAD e9fb026)
-last_completed_task: P1-015 실제 품질 평가(QualityMeasurer — VERIFIED 쌍 동일 시간축 구간 libvmaf·blockdetect·blurdetect·volumedetect 실측, 측정 근거 기록, 참조 관계 게이트·근거 무효화, SpanSegments 공용 추출, e9fb026). 상세·판정: docs/checkpoints/CP-051-p1015-quality.md
-changed_files(세션): 신규 3개(QualityMeasurer·SpanSegments·P1015QualityMeasureTests 6건), MediaWorker.cs(RunSegmentFilter·RunVmaf), BoundaryPrecisionAnalyzer.cs(공용 이동), AnalysisPipeline.cs(P1-015 연결·MeasuredPairs), Program.cs(CLI 1행)
-contracts_or_ADR_changes: DB 스키마 v2 유지(quality 테이블 p1015-v1 기록 시작 — values_json{measured,params}). 신규 의존성 없음(로컬 ffmpeg 9.0.1의 libvmaf·blockdetect·blurdetect 실측 확인)
+checkpoint_commit: CP-052 (P1-014 v1 완료, HEAD e6621e5)
+last_completed_task: P1-014 v1 실제 분석 UI 연결(AnalysisViewModel — 파이프라인 UI 스레드 밖 실행·한글 요약 9지표·보존 권장 목록·진행률/ETA 미산출 상시 표시·오류 전파 금지, MainWindow 실제 분석 화면, 격리 명령 없음 잠금 유지, 앱 시작 실측, e6621e5). 상세·판정: docs/checkpoints/CP-052-p1014-gui-v1.md
+changed_files(세션): 신규 2개(AnalysisViewModel+AnalysisSummaryRow·P1014AnalysisUiTests 7건), MainWindow.axaml·axaml.cs(실제 분석 화면)
+contracts_or_ADR_changes: DB 스키마 v2 유지. 신규 의존성 없음
 commands_run_and_exit_codes:
-  - dotnet test → 성공(348/348 RGA002 제외 + RGA002 단독 4/4)
-  - git commit/push → 성공(e9fb026, main = origin/main)
-tests_passed / failed / not_run: 348(+4) / 0 / 0 (dotnet test 실측)
+  - dotnet test → 성공(355/355 RGA002 제외 + RGA002 단독 4/4)
+  - dotnet run(Archive.Desktop) → 프로세스 시작·유지 실측 성공
+  - git commit/push → 성공(e6621e5, main = origin/main)
+tests_passed / failed / not_run: 355(+4) / 0 / 0 (dotnet test 실측)
 fixture_and_dependency_versions: .NET 10, xUnit, Microsoft.Data.Sqlite, fpcalc 1.6.2(동봉) - repo 고정
 safety_invariants_verified: P1-000 파일 변경 잠금 유지(Stage 13도 읽기 전용 dry-run), INV-01~07 유지(트랙 충돌 자동 처리 금지 INV-02, 내용 미검증 HOLD, GA-006 길이 근거), 품질 우위는 Unknown 차원으로 판정 근거 미사용(GA-007)
 known_risks_or_blockers: 실물리 타 볼륨 실측 미검증(resolver 주입 대체), PDQ 채택 보류, RGA-002 rename PoC 간헐 실패(백신 간섭 — 전체 부하 시 재현·단독 통과), fpcalc 멀티트랙은 첫 트랙만(실측), Stage 4 미연결로 지문이 전체 대상 실행, Stage 9 프레임 매칭 O(N·M)(10만+ 보강 필요), 저해상도(160×90) 합성 VMAF 절대값은 모델 스케일 밖(실측 52~55 — 실물 해상도 캘리브레이션 필요 P1-016), 품질 측정 구간 10s 상한(샘플링 — 전 구간은 P1-016), Stage 9~11 threshold 24·dense probe 상수·Stage 13 완전 커버 상수(0.95+잔여 1.5s)는 합성 실측 기준 실험 기본값, testsrc2 자기유사성 역방향 오탈 커버(실측 — Stage 13 REVIEW로 방어)
-resume_from_exact_step: P1-014(실제 GUI, AUD-014) 착수 — Avalonia 기존 구조 유지, 대시보드·분석·중복 그룹·타임라인·보존 권장 화면, 실제 실행·상호작용 검증(UI 테스트만 완료 처리 금지). 상세 CP-051. 이후 P1-016 → GATE B
-next_task: P1-014 → P1-016 → GATE B (next3 §12 순서)
+resume_from_exact_step: P1-014 잔여(사용자 수동 상호작용 검증 — 타임라인 비교·비교 재생 화면) 또는 P1-016(통합·부하 테스트 — 합성 코퍼스 manifest 기반 precision/recall, 1만/5만 파일) 착수. 상세 CP-052. 이후 GATE B
+next_task: P1-014 잔여 / P1-016 → GATE B (next3 §12 순서)
 ```
 
 ## Phase 0 진행 현황
