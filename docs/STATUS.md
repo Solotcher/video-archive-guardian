@@ -6,24 +6,24 @@
 
 ```text
 project_prd_version: 1.0
-phase: P1 개발 (next3.md — P1-013 통합 분석 파이프라인 Stage 7~11 완료)
-active_task: P1-013 Stage 12(트랙·품질 비교) 착수 전
-state: 진행 (Stage 2·5·6·7·8·9·10·11 완료, Stage 12·13/14 확장·GUI 잔여)
+phase: P1 개발 (next3.md — P1-013 통합 분석 파이프라인 전체(Stage 1~14) 완료)
+active_task: P1-015(실제 품질 평가) 착수 전
+state: 진행 (P1-013 완료, P1-015 → P1-014 GUI → P1-016 통합·부하 → GATE B 잔여)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: CP-049 (P1-013 Stage 11 완료, HEAD 1f94738)
-last_completed_task: P1-013 Stage 11 — 후보 경계 정밀 분석: 병합 CANDIDATE를 정렬 세그먼트 교집합 단위로 분해, 경계 인접+내부 probe 10fps dense 재추출 재검증, 승격 최소 조건 5항 판정(BoundaryDecider), 통과분만 VERIFIED 추가·원 CANDIDATE 유지 fail closed(1f94738). 상세·판정: docs/checkpoints/CP-049-p1013-stage11.md
-changed_files(세션): 신규 2개(BoundaryPrecisionAnalyzer·P1013BoundaryTests 14건), MediaWorker.cs(seek dense 추출·stderr 반환), MediaMetadataStore.cs(StartUs), AnalysisPipeline.cs(Stage 11 연결·VerifiedPromotions), Program.cs(CLI 노출)
-contracts_or_ADR_changes: DB 스키마 v2 유지(coverage에 status='VERIFIED'·policy_version='stage11-v1' 추가 사용 — CANDIDATE와 병존). 신규 의존성 없음
+checkpoint_commit: CP-050 (P1-013 Stage 12~14 완료, HEAD 54973e3)
+last_completed_task: P1-013 Stage 12 트랙·품질 비교(TrackQualityComparer — AUD-007·GA-007 근거 격상, 대리 품질 기록, cdac51f) / Stage 13 보존 권장·검토 상태(PartialDuplicatePlanner — REVIEW/HOLD/격리 후보, 298e712) / Stage 14 보고서 확장(Coverage 요약·CLI, 54973e3) / Stage 11 정정(dense 최장 런·파일 끝 예외 완화). 상세·판정: docs/checkpoints/CP-050-p1013-stage12-14.md
+changed_files(세션): 신규 4개(TrackQualityComparer·PartialDuplicatePlanner·P1013TrackQualityTests·P1013PartialPlannerTests), BoundaryPrecisionAnalyzer.cs(예외 완화·최장 런), MediaWorker.cs(seek dense 추출), MediaMetadataStore.cs(StartUs), AnalysisPipeline.cs(Stage 12~14 연결·TrackConflicts·Coverage), Program.cs(CLI 3행)
+contracts_or_ADR_changes: DB 스키마 v2 유지(quality 테이블 stage12-v1 기록 시작 — values_json{tracks,quality,metrics,duration_us}, VERIFIED·CANDIDATE 병존). 신규 의존성 없음
 commands_run_and_exit_codes:
-  - dotnet test → 성공(334/334, 건너뜀 0, 2회 연속)
-  - git commit/push → 성공(1f94738, main = origin/main)
-tests_passed / failed / not_run: 334 / 0 / 0 (dotnet test 실측, 병렬화 비활성화)
+  - dotnet test → 성공(343/343 RGA002 제외, 2회 + RGA002 단독 4/4 — 간헐 2회 재현·보고)
+  - git commit/push → 성공(cdac51f·298e712·54973e3, main = origin/main)
+tests_passed / failed / not_run: 343(+4) / 0 / 0 (dotnet test 실측 — RGA002 간헐 2회 재현, 단독 통과)
 fixture_and_dependency_versions: .NET 10, xUnit, Microsoft.Data.Sqlite, fpcalc 1.6.2(동봉) - repo 고정
-safety_invariants_verified: P1-000 파일 변경 잠금 유지(분석 파이프라인 읽기 전용), INV-01~07 유지(GA-006 fail closed, 승격 최소 조건 미충족 CANDIDATE 유지), 곧바로 Verified 승격 없음(dense 재검증 통과분만 — PRD §8.2·next3 §7)
-known_risks_or_blockers: 실물리 타 볼륨 실측 미검증(resolver 주입 대체), PDQ 채택 보류, RGA-002 rename PoC 간헐 실패(백신 간섭), fpcalc 멀티트랙은 첫 트랙만(실측), Stage 4 미연결로 지문이 전체 대상 실행, Stage 9 프레임 매칭 O(N·M)(10만+ 실측 보강 필요), Stage 8 임계값·Stage 9~11 threshold 24·dense probe 상수(±2s·10fps·비율 0.8)는 합성 실측 기준 실험 기본값, Stage 11 세그먼트 교집합 재검증 비용은 커버 스킵으로 완화(스케일 실측 보강 필요)
-resume_from_exact_step: P1-013 Stage 12(트랙·품질 비교) 착수 — 재료 media_streams(TrackVerifier 준비됨)·quality 테이블(스키마 확인), 상충 시 REVIEW/HOLD. 상세 CP-049
-next_task: P1-013 Stage 12 → Stage 13/14 확장 → GUI 연결 - P1-014~016, GATE B
+safety_invariants_verified: P1-000 파일 변경 잠금 유지(Stage 13도 읽기 전용 dry-run), INV-01~07 유지(트랙 충돌 자동 처리 금지 INV-02, 내용 미검증 HOLD, GA-006 길이 근거), 품질 우위는 Unknown 차원으로 판정 근거 미사용(GA-007)
+known_risks_or_blockers: 실물리 타 볼륨 실측 미검증(resolver 주입 대체), PDQ 채택 보류, RGA-002 rename PoC 간헐 실패(백신 간섭 — 본 세션 전체 부하 시 2회 재현·빈도 상승 추정), fpcalc 멀티트랙은 첫 트랙만(실측), Stage 4 미연결로 지문이 전체 대상 실행, Stage 9 프레임 매칭 O(N·M)(10만+ 보강 필요), Stage 9~11 threshold 24·dense probe 상수(±2s·10fps·비율 0.8·최장 런 갭 150ms)·Stage 13 완전 커버 상수(0.95+잔여 1.5s)는 합성 실측 기준 실험 기본값, testsrc2 자기유사성 역방향 오탈 커버(실측 — 실물 반복 콘텐츠 동일 위험, Stage 13 REVIEW로 방어)
+resume_from_exact_step: P1-015(실제 품질 평가, AUD-015) 착수 — FFmpeg 실측 지표로 Stage 12 대리 품질 교체, UnknownDimensions 감소. 상세 CP-050. 이후 P1-014 GUI → P1-016 통합·부하 → GATE B
+next_task: P1-015 → P1-014 → P1-016 → GATE B (next3 §12 순서)
 ```
 
 ## Phase 0 진행 현황
