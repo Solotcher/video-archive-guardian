@@ -7,8 +7,9 @@ namespace Archive.Application;
 /// <summary>오디오 지문 비교 판정. Uncertain에는 저정보(무음·반복음)가 포함된다.</summary>
 public enum AudioMatchState { Same, Different, Uncertain, NoEvidence }
 
-/// <summary>오디오 지문 비교 결과 — 매치율·다양성은 관측용, State만 판정 재료다.</summary>
-public sealed record AudioComparison(AudioMatchState State, double MatchRatio, double Diversity, bool LowInfo);
+/// <summary>오디오 지문 비교 결과 — 매치율·다양성은 관측용, State만 판정 재료다.
+/// OffsetChunks는 발견된 시간축 대응(b[i] ↔ a[i+OffsetChunks])이며 오프셋 검색 미사용 시 0이다.</summary>
+public sealed record AudioComparison(AudioMatchState State, double MatchRatio, double Diversity, bool LowInfo, int OffsetChunks = 0);
 
 /// <summary>
 /// P1-013 Stage 8 — 후보 쌍의 영상·오디오 교차 검증(next3.md §7).
@@ -46,6 +47,67 @@ public static class CrossValidator
             : ratio <= 0.5 ? AudioMatchState.Different
             : AudioMatchState.Uncertain;
         return new AudioComparison(state, ratio, diversity, LowInfo: false);
+    }
+
+    /// <summary>
+    /// 오프셋 검색 오디오 비교(next3 §341 "지문 간 시간축 대응 및 오프셋 계산 구현") — 양방향 후보
+    /// 오프셋(-maxSearch..+maxSearch)에서 최적 매치율을 찾는다. 시작 오프셋이 있는 클립(중간 클립)도
+    /// 대응을 발견한다. 저정보 guard는 기존과 동일하며, 겹침이 최소 청크 미달인 오프셋은 근거로 쓰지
+    /// 않는다(작은 겹침의 우연 일치 방어). 판정 기준은 기존 0.9/0.5와 동일하다(PRD §10.1).
+    /// </summary>
+    public static AudioComparison CompareAudioWithOffset(
+        uint[] a, uint[] b, int chunkTolerance = 6, int maxSearchChunks = 64, int minOverlapChunks = 8)
+    {
+        var n = Math.Min(a.Length, b.Length);
+        if (n == 0)
+        {
+            return new AudioComparison(AudioMatchState.NoEvidence, 0, 0, LowInfo: false);
+        }
+
+        // 저정보 구분 — 기존 CompareAudio와 동일 판정(무음·반복음 오탐 방어)
+        var diversity = Math.Min(DistinctRatio(a, a.Length), DistinctRatio(b, b.Length));
+        if (diversity < 0.5)
+        {
+            return new AudioComparison(AudioMatchState.Uncertain, MatchRatio(a, b, n, chunkTolerance), diversity, LowInfo: true);
+        }
+
+        var bestRatio = -1.0;
+        var bestOffset = 0;
+        for (int off = -maxSearchChunks; off <= maxSearchChunks; off++)
+        {
+            var overlap = off >= 0
+                ? Math.Min(b.Length, a.Length - off)
+                : Math.Min(a.Length, b.Length + off);
+            if (overlap < minOverlapChunks)
+            {
+                continue; // 겹침 과소 — 우연 일치 근거로 쓰지 않는다
+            }
+            var matches = 0;
+            for (int i = 0; i < overlap; i++)
+            {
+                var av = off >= 0 ? a[i + off] : a[i];
+                var bv = off >= 0 ? b[i] : b[i - off];
+                if (System.Numerics.BitOperations.PopCount(av ^ bv) <= chunkTolerance)
+                {
+                    matches++;
+                }
+            }
+            var ratio = (double)matches / overlap;
+            if (ratio > bestRatio)
+            {
+                bestRatio = ratio;
+                bestOffset = off;
+            }
+        }
+
+        if (bestRatio < 0)
+        {
+            return new AudioComparison(AudioMatchState.NoEvidence, 0, diversity, LowInfo: false);
+        }
+        var state = bestRatio >= 0.9 ? AudioMatchState.Same
+            : bestRatio <= 0.5 ? AudioMatchState.Different
+            : AudioMatchState.Uncertain;
+        return new AudioComparison(state, bestRatio, diversity, LowInfo: false, bestOffset);
     }
 
     private static double DistinctRatio(uint[] values, int n)
@@ -95,7 +157,7 @@ public sealed class CrossValidationRunner
             var fb = _audio.GetCached(b);
             var comparison = fa is null || fb is null
                 ? new AudioComparison(AudioMatchState.NoEvidence, 0, 0, LowInfo: false)
-                : CrossValidator.CompareAudio(fa.RawFingerprint, fb.RawFingerprint);
+                : CrossValidator.CompareAudioWithOffset(fa.RawFingerprint, fb.RawFingerprint);
 
             var state = comparison.State switch
             {

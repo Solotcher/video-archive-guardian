@@ -65,6 +65,16 @@ public static class SyntheticCorpus
             [new CorpusExpectedPair(ovA, ovB, 0, 6_000_000, 0, 6_000_000)],
             ExpectedExactGroup: false, [ovB]));
 
+        // 4b) 시작 오프셋 클립 — A[5..12](7s). 정답: A[5..12s], 클립 격리 후보.
+        // Stage 8 오프셋 검색 확장(next3 §341)으로 탐지 가능 — CP-053 한계 해소 검증 재료.
+        var soA = p("so-a.mkv");
+        var soB = p("so-b.mkv");
+        await RenderAsync(soA, GradientSource(47), 12, 160, 90, "anoisesrc=d=12:c=pink:r=48000:seed=11", ct);
+        await TranscodeAsync(soA, soB, width: 320, height: 180, ct, startSeconds: 5, durationSeconds: 10);
+        items.Add(new CorpusItem("StartOffsetClip", [soA, soB],
+            [new CorpusExpectedPair(soA, soB, 5_000_000, 12_000_000, 0, 7_000_000)],
+            ExpectedExactGroup: false, [soB]));
+
         // 5) 동일 영상·다른 오디오 — 영상 동일 재생성, 오디오 시드 변경. 정답: 매칭 쌍 아님(오디오 상이 → REVIEW).
         var svA = p("sv-a.mkv");
         var svB = p("sv-b.mkv");

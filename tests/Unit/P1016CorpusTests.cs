@@ -32,7 +32,7 @@ public class P1016CorpusTests : IDisposable
     public async Task 코퍼스_생성기는_파일과_manifest를_기록하고_재생성에서_결정적이다()
     {
         var first = await SyntheticCorpus.CreateAsync(_root);
-        Assert.Equal(6, first.Items.Count);
+        Assert.Equal(7, first.Items.Count);
         Assert.True(File.Exists(Path.Combine(_root, "manifest.json")));
         var hashes = first.Items.SelectMany(i => i.Files)
             .ToDictionary(f => f, f => File.ReadAllBytes(f).Length);
@@ -40,7 +40,7 @@ public class P1016CorpusTests : IDisposable
         TestTemp.RemoveOwn(_root);
         Directory.CreateDirectory(_root);
         var second = await SyntheticCorpus.CreateAsync(_root);
-        Assert.Equal(6, second.Items.Count);
+        Assert.Equal(7, second.Items.Count);
         foreach (var file in second.Items.SelectMany(i => i.Files))
         {
             Assert.True(hashes.TryGetValue(file, out var len), $"재현 실패: {file}");
@@ -60,8 +60,8 @@ public class P1016CorpusTests : IDisposable
         Assert.Equal(1, report.ExactExpected);
         Assert.True(report.ExactDetected >= 1, $"완전 동일 복사본 미탐지: {report.ExactDetected}/{report.ExactExpected}");
 
-        // 매칭 precision/recall — 정답 쌍(완전 복사본·재인코딩·trim·클립) 대비 실제 매칭 쌍
-        Assert.Equal(4, report.PartialExpected);
+        // 매칭 precision/recall — 정답 쌍(완전 복사본·재인코딩·trim·클립·시작 오프셋 클립) 대비 실제 매칭 쌍
+        Assert.Equal(5, report.PartialExpected);
         Assert.True(report.PartialRecall >= 1.0, $"정답 매칭 누락: recall={report.PartialRecall:F2}");
         Assert.True(report.PartialPrecision >= 0.99, $"정답 외 오탐(무관·오디오 상이 쌍 포함): precision={report.PartialPrecision:F2}");
 
