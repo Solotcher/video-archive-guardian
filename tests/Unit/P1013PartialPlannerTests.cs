@@ -105,6 +105,18 @@ public class P1013PartialPlannerTests : IDisposable
     private string CreateVideo(string name, string? audio = "anoisesrc=d=20:c=pink:r=48000:seed=1", int width = 160, int height = 90, double duration = 20)
         => CreateSourceVideo(name, audio, width, height, duration, "mandelbrot");
 
+    [Fact]
+    public void 파이프라인은_커버리지_요약을_보고서로_노출한다()
+    {
+        var a = CreateVideo("pp-a.mkv", audio: "anoisesrc=d=20:c=pink:r=48000:seed=1");
+        CreateClip("pp-b.mkv", a, 0, 10);
+
+        var report = new AnalysisPipeline(_db).Analyze([_root], AnalysisMode.Deep);
+
+        Assert.True(report.Coverage.VerifiedIntervals >= 1, $"VERIFIED 구간 미노출: {report.Coverage.VerifiedIntervals}");
+        Assert.True(report.Coverage.VerifiedTotalUs > 0, $"VERIFIED 총 길이 미노출: {report.Coverage.VerifiedTotalUs}");
+    }
+
     private string CreateClip(string name, string source, double startSeconds, double durationSeconds, int width = 320, int height = 180)
     {
         var path = Path.Combine(_root, name);

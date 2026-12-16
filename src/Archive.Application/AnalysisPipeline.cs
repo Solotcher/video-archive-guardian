@@ -163,7 +163,8 @@ public sealed class AnalysisPipeline
 
         return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: failed,
             FingerprintCandidates: fingerprintCandidates, CrossConflicts: crossConflicts,
-            VerifiedPromotions: verifiedPromotions, TrackConflicts: trackConflicts);
+            VerifiedPromotions: verifiedPromotions, TrackConflicts: trackConflicts,
+            Coverage: CoverageSummaryOf());
     }
 
     /// <summary>
@@ -183,6 +184,35 @@ public sealed class AnalysisPipeline
             }
         }
         return null;
+    }
+
+    /// <summary>P1-013 Stage 14 — 부분 중복 커버리지 요약 집계(현재 버전, partial-duplicate 스코프).</summary>
+    private CoverageSummary CoverageSummaryOf()
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT status, COUNT(*), COALESCE(SUM(end_us - start_us), 0)
+            FROM coverage c
+            JOIN files f ON f.current_version = c.version_id
+            WHERE c.comparison_scope = 'partial-duplicate'
+            GROUP BY status;
+            """;
+        int verifiedIntervals = 0, candidateIntervals = 0;
+        long verifiedTotal = 0;
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            if (r.GetString(0) == "VERIFIED")
+            {
+                verifiedIntervals = Convert.ToInt32(r.GetInt64(1));
+                verifiedTotal = r.GetInt64(2);
+            }
+            else if (r.GetString(0) == "CANDIDATE")
+            {
+                candidateIntervals = Convert.ToInt32(r.GetInt64(1));
+            }
+        }
+        return new CoverageSummary(verifiedIntervals, verifiedTotal, candidateIntervals);
     }
 
     /// <summary>P1-013 — 현재 버전과 online 경로 목록(Stage 2·5·6 대상).</summary>
@@ -221,6 +251,9 @@ public sealed class AnalysisPipeline
 /// <summary>P1-013 — 정확 중복 그룹(파일 경로 목록).</summary>
 public sealed record ExactGroupReport(string Key, IReadOnlyList<string> Members);
 
+/// <summary>P1-013 Stage 14 — 부분 중복 커버리지 요약(AUD-006 4종 중 기록된 2종 — UniqueObserved는 미검증 미산출).</summary>
+public sealed record CoverageSummary(int VerifiedIntervals, long VerifiedTotalUs, int CandidateIntervals);
+
 /// <summary>P1-013 — 읽기 전용 분석 보고서. 파일 변경 명령은 포함하지 않는다.</summary>
 public sealed record AnalysisReport(
     int Files,
@@ -231,4 +264,5 @@ public sealed record AnalysisReport(
     int FingerprintCandidates,
     int CrossConflicts,
     int VerifiedPromotions,
-    int TrackConflicts);
+    int TrackConflicts,
+    CoverageSummary Coverage);
