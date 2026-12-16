@@ -35,6 +35,7 @@ Console.WriteLine($"분석 파일 수      : {report.Files}");
 Console.WriteLine($"정확 중복 그룹    : {report.ExactGroups.Count}");
 Console.WriteLine($"지문 후보 쌍      : {report.FingerprintCandidates}");
 Console.WriteLine($"정밀 검증 승격    : {report.VerifiedPromotions}");
+Console.WriteLine($"트랙 충돌 쌍      : {report.TrackConflicts}");
 foreach (var g in report.ExactGroups)
 {
     Console.WriteLine($"  [{g.Key}]");

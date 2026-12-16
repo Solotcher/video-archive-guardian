@@ -261,6 +261,20 @@ public class P1013BoundaryTests : IDisposable
         Assert.False(d.Promoted); // 350ms < MinSpanUs — 노이즈성 잔구간
     }
 
+    [Fact]
+    public void 판정기는_윈도우_끝이_파일_끝에_근접한_도달을_허용한다()
+    {
+        // sparse(1fps) 후보 끝 18s보다 dense 히트가 19.8s까지 이어지고 윈도우 끝(20s)이
+        // 파일 끝(20.05s)에 근접 — 내용이 사실상 파일 끝까지 이어짐(PRD §8.2 마지막 프레임 고려).
+        // 경계는 후보 끝 18s(관측 하한)로 보수 축소되어 승격된다.
+        var d = BoundaryDecider.Decide(0, 18_000_000,
+            Run(0, 2_000_000, 0, 1_900_000, 0, 20_050_000),
+            Run(16_000_000, 20_000_000, 16_000_000, 19_800_000, 0, 20_050_000),
+            [true, true, true], false);
+        Assert.True(d.Promoted, d.Reason);
+        Assert.Equal(18_000_000, d.EndUs); // 관측 하한 — candidate 끝 유지(보수)
+    }
+
     private string CreateVideo(string name, string? audio = "anoisesrc=d=20:c=pink:r=48000:seed=1", int width = 160, int height = 90, double duration = 20, string source = "testsrc2")
     {
         var path = Path.Combine(_root, name);

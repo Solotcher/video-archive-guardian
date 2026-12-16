@@ -45,7 +45,8 @@ public static class BoundaryDecider
             return new BoundaryDecision(false, candidateStartUs, candidateEndUs, "시작 경계 dense 근거 없음 — 승격 보류");
         }
         var effStart = Math.Max(startRun.WindowStartUs, startRun.FileStartUs);
-        if (firstHit - effStart <= MarginUs && effStart > startRun.FileStartUs)
+        // 윈도우 시작이 파일 시작에 margin 이내로 근접하면 첫 프레임 경계로 간주한다(PRD §8.2).
+        if (firstHit - effStart <= MarginUs && effStart > startRun.FileStartUs + MarginUs)
         {
             return new BoundaryDecision(false, candidateStartUs, candidateEndUs, "시작 경계 미확정(윈도우 경계 도달) — 승격 보류");
         }
@@ -54,7 +55,9 @@ public static class BoundaryDecider
             return new BoundaryDecision(false, candidateStartUs, candidateEndUs, "종료 경계 dense 근거 없음 — 승격 보류");
         }
         var effEnd = Math.Min(endRun.WindowEndUs, endRun.FileEndUs);
-        if (effEnd - lastHit <= MarginUs && effEnd < endRun.FileEndUs)
+        // 윈도우 끝이 파일 끝에 margin 이내로 근접하면 마지막 프레임 경계로 간주한다(PRD §8.2) —
+        // sparse 후보 끝이 실제 이어짐보다 짧아도 보수 축소(newEnd)가 안전 하한을 유지한다.
+        if (effEnd - lastHit <= MarginUs && effEnd < endRun.FileEndUs - MarginUs)
         {
             return new BoundaryDecision(false, candidateStartUs, candidateEndUs, "종료 경계 미확정(윈도우 경계 도달) — 승격 보류");
         }

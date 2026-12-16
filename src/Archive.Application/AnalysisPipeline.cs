@@ -29,7 +29,7 @@ public sealed class AnalysisPipeline
     public AnalysisReport Analyze(IReadOnlyList<string> roots, AnalysisMode mode = AnalysisMode.Quick, CancellationToken cancellation = default)
     {
         var scanner = new Scanner(_db);
-        int files = 0, failed = 0, fingerprintCandidates = 0, crossConflicts = 0, verifiedPromotions = 0;
+        int files = 0, failed = 0, fingerprintCandidates = 0, crossConflicts = 0, verifiedPromotions = 0, trackConflicts = 0;
         foreach (var root in roots)
         {
             var rootId = scanner.RegisterRoot(root);
@@ -109,6 +109,9 @@ public sealed class AnalysisPipeline
 
             // P1-013 — Stage 11(후보 경계 정밀 분석): 경계·내부 dense 재검증 통과분만 VERIFIED 승격(fail closed).
             verifiedPromotions = new BoundaryPrecisionAnalyzer(_db, worker).Analyze(cancellation).Promoted;
+
+            // P1-013 — Stage 12(트랙·품질 비교): 트랙 구성 비교+Stage 8 오디오 근거 격상, 대리 품질 기록(판정은 Stage 13).
+            trackConflicts = new TrackQualityComparer(_db).Compare(cancellation).Conflicts;
         }
         var groups = new List<ExactGroupReport>();
         using (var cmd = _db.Connection.CreateCommand())
@@ -154,7 +157,7 @@ public sealed class AnalysisPipeline
 
         return new AnalysisReport(files, groups, retentions, Unresolved: 0, Failed: failed,
             FingerprintCandidates: fingerprintCandidates, CrossConflicts: crossConflicts,
-            VerifiedPromotions: verifiedPromotions);
+            VerifiedPromotions: verifiedPromotions, TrackConflicts: trackConflicts);
     }
 
     /// <summary>
@@ -221,4 +224,5 @@ public sealed record AnalysisReport(
     int Failed,
     int FingerprintCandidates,
     int CrossConflicts,
-    int VerifiedPromotions);
+    int VerifiedPromotions,
+    int TrackConflicts);
