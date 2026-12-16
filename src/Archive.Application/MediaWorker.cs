@@ -163,7 +163,7 @@ public sealed class MediaWorker
             "-hide_banner", "-v", "info",
             "-ss", startA.ToString(inv), "-i", pathA,
             "-ss", startB.ToString(inv), "-i", pathB,
-            "-lavfi", $"[0:v]scale={width}:{height},fps=30[a];[1:v]scale={width}:{height},fps=30[b];[a][b]libvmaf",
+            "-lavfi", $"[0:v]scale={width}:{height},setpts=PTS-STARTPTS,fps=30[a];[1:v]scale={width}:{height},setpts=PTS-STARTPTS,fps=30[b];[a][b]libvmaf",
             "-f", "null", "-",
         ], _maxOutputBytes, ct);
         return stderr;
