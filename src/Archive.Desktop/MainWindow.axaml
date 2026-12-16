@@ -5,7 +5,7 @@
         x:Class="Archive.Desktop.MainWindow"
         Title="Video Archive Guardian — 읽기 전용 분석"
         Width="1000" Height="720">
-    <Grid Margin="12" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto">
+    <Grid Margin="12" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto">
         <TextBlock Grid.Row="0" Text="읽기 전용 분석 모드 — 파일 작업 없음 (INV-04)" FontWeight="Bold" Margin="0,0,0,8" />
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
@@ -36,7 +36,28 @@
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <ListBox Grid.Row="5" x:Name="RecommendationsList" MinHeight="180">
+        <StackPanel Grid.Row="5" Spacing="4" Margin="0,8,0,0">
+            <TextBlock Text="타임라인 비교 — 구간 유형별 표시(UNKNOWN은 미분석)" FontWeight="Bold" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <ComboBox x:Name="TimelineVersionBox" Width="420" SelectionChanged="OnTimelineVersionChanged" />
+                <TextBox x:Name="MapInput" Width="160" Watermark="A 시각(µs)" />
+                <Button Content="B 대응 시각 탐색" Click="OnMapAToB" />
+                <TextBlock x:Name="MapResult" VerticalAlignment="Center" />
+            </StackPanel>
+            <ItemsControl x:Name="TimelineList" MaxHeight="160">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:TimelineSegment">
+                        <Grid ColumnDefinitions="110,140,140">
+                            <TextBlock Grid.Column="0" Text="{Binding Kind}" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="1" Text="{Binding StartUs}" />
+                            <TextBlock Grid.Column="2" Text="{Binding EndUs}" />
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+
+        <ListBox Grid.Row="6" x:Name="RecommendationsList" MinHeight="150">
             <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="app:RetentionRecommendation">
                     <Grid ColumnDefinitions="220,220,*">
@@ -48,7 +69,7 @@
             </ListBox.ItemTemplate>
         </ListBox>
 
-        <TextBlock Grid.Row="6" Margin="0,8,0,0" TextWrapping="Wrap"
+        <TextBlock Grid.Row="7" Margin="0,8,0,0" TextWrapping="Wrap"
                    Text="Phase 1 — 격리·삭제·복구 UI는 별도 사용자 승인 경로(승인 digest 대조)에서만 제공됩니다. 본 화면에는 파일 변경 명령이 없습니다 (T061·INV-04)." />
     </Grid>
 </Window>

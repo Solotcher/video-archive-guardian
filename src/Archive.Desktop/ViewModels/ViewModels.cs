@@ -1,4 +1,5 @@
 using Archive.Application;
+using Archive.Domain;
 using Archive.Storage;
 using System.IO;
 
@@ -9,6 +10,127 @@ public enum ScanMode { Quick, Balanced, Deep }
 public sealed record RootItem(string Path);
 
 public sealed record CandidateRow(string VersionId, string Path, string Decision, string ReasonCode, double? CoverageRatio);
+
+/// <summary>P1-014 — 타임라인 구간(유형·범위). UNKNOWN은 미분석을 뜻한다(불일치 검증 미수행 — INV-01).</summary>
+public sealed record TimelineSegment(string Kind, long StartUs, long EndUs);
+
+/// <summary>
+/// P1-014 — 타임라인 비교 ViewModel(next3 §460 "타임라인 비교 화면").
+/// - 버전의 전체 길이, VERIFIED(정밀 검증)·CANDIDATE(후보)·UNKNOWN(미분석) 구간을 표시한다.
+///   "고유 구간"은 검증된 불일치가 필요하나 불일치 검증은 미수행이므로 Unknown에 포함된다(INV-01 정직 표현).
+/// - 구간은 실제 길이(GA-006)로 클립되어 전체 길이를 벗어나지 않는다.
+/// - 동일 시간축 탐색 — match_spans 오프셋으로 A↔B 시각 매핑(ComparePreviewViewModel 재사용).
+/// </summary>
+public sealed class TimelineViewModel
+{
+    private readonly Database _db;
+    private readonly ComparePreviewViewModel _preview = new();
+    private IReadOnlyList<string> _versions = [];
+    private IReadOnlyList<TimelineSegment> _timeline = [];
+    private long _durationUs;
+
+    public TimelineViewModel(Database db)
+    {
+        _db = db;
+        _versions = LoadVersions();
+    }
+
+    /// <summary>부분 중복 커버리지가 존재하는 현재 버전 — 비교 가능한 후보 목록.</summary>
+    public IReadOnlyList<string> Versions => _versions;
+
+    public long DurationUs => _durationUs;
+
+    public IReadOnlyList<TimelineSegment> Segments => _timeline;
+
+    public void Select(string versionId)
+    {
+        _durationUs = MediaMetadataStore.EndUs(_db, versionId, "video") ?? 0;
+        var verified = LoadIntervals(versionId, "VERIFIED");
+        var candidate = LoadIntervals(versionId, "CANDIDATE");
+        var union = IntervalSet.From(verified.Concat(candidate));
+        var full = _durationUs > 0
+            ? IntervalSet.From([new Interval(0, _durationUs)])
+            : IntervalSet.Empty;
+        var unknownSet = full.Difference(union);
+
+        var timeline = new List<TimelineSegment>();
+        timeline.AddRange(verified.Select(i => new TimelineSegment("VERIFIED", i.StartUs, i.EndUs)));
+        timeline.AddRange(candidate.Select(i => new TimelineSegment("CANDIDATE", i.StartUs, i.EndUs)));
+        timeline.AddRange(unknownSet.Intervals.Select(i => new TimelineSegment("UNKNOWN", i.StartUs, i.EndUs)));
+        _timeline = timeline;
+
+        _preview.SetSegments(LoadSpans(versionId));
+    }
+
+    /// <summary>동일 시간축 탐색 — A 시각의 B 대응 시각. 세그먼트 밖은 null(매핑 불가).</summary>
+    public long? MapAToB(long aTimeUs) => _preview.MapAToB(aTimeUs);
+
+    private List<Interval> LoadIntervals(string versionId, string status)
+    {
+        var intervals = new List<Interval>();
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT c.start_us, c.end_us FROM coverage c
+            JOIN files f ON f.current_version = c.version_id
+            WHERE c.version_id = $v AND c.comparison_scope = $s AND c.status = $st;
+            """;
+        cmd.Parameters.AddWithValue("$v", versionId);
+        cmd.Parameters.AddWithValue("$s", SpanCoverageWriter.Scope);
+        cmd.Parameters.AddWithValue("$st", status);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var s = Math.Max(0, r.GetInt64(0));
+            var e = Math.Min(_durationUs, r.GetInt64(1));
+            if (e > s)
+            {
+                intervals.Add(new Interval(s, e));
+            }
+        }
+        return intervals;
+    }
+
+    private List<AlignedSegment> LoadSpans(string versionId)
+    {
+        var spans = new List<AlignedSegment>();
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT version_a, a_start_us, a_end_us, b_start_us, b_end_us
+            FROM match_spans WHERE version_a = $v OR version_b = $v;
+            """;
+        cmd.Parameters.AddWithValue("$v", versionId);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var isA = r.GetString(0) == versionId;
+            var first = isA ? r.GetInt64(1) : r.GetInt64(3);
+            var firstEnd = isA ? r.GetInt64(2) : r.GetInt64(4);
+            var second = isA ? r.GetInt64(3) : r.GetInt64(1);
+            var secondEnd = isA ? r.GetInt64(4) : r.GetInt64(2);
+            spans.Add(new AlignedSegment(first, firstEnd, second, secondEnd, second - first));
+        }
+        return spans;
+    }
+
+    private IReadOnlyList<string> LoadVersions()
+    {
+        var versions = new List<string>();
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT DISTINCT c.version_id FROM coverage c
+            JOIN files f ON f.current_version = c.version_id
+            WHERE c.comparison_scope = $s
+            ORDER BY c.version_id;
+            """;
+        cmd.Parameters.AddWithValue("$s", SpanCoverageWriter.Scope);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            versions.Add(r.GetString(0));
+        }
+        return versions;
+    }
+}
 
 /// <summary>P1-014 — 분석 요약 행(지표명·값). 한글 UI(next3 §487).</summary>
 public sealed record AnalysisSummaryRow(string Metric, string Value);

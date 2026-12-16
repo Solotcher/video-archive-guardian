@@ -9,6 +9,7 @@ namespace Archive.Desktop;
 public partial class MainWindow : Window
 {
     private readonly AnalysisViewModel _viewModel;
+    private readonly TimelineViewModel _timeline;
     private readonly Database _db;
 
     public MainWindow()
@@ -23,7 +24,34 @@ public partial class MainWindow : Window
         _db = Database.Open(Path.Combine(dataDir, "analysis.db"));
 
         _viewModel = new AnalysisViewModel(_db);
+        _timeline = new TimelineViewModel(_db);
         RefreshUi();
+    }
+
+    private void OnTimelineVersionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (this.FindControl<ComboBox>("TimelineVersionBox")?.SelectedItem is string version)
+        {
+            _timeline.Select(version);
+            if (this.FindControl<TextBlock>("StatusText") is { } status)
+            {
+                status.Text = $"타임라인 — 전체 길이 {_timeline.DurationUs / 1_000_000.0:F1}s";
+            }
+            if (this.FindControl<ItemsControl>("TimelineList") is { } list)
+            {
+                list.ItemsSource = _timeline.Segments;
+            }
+        }
+    }
+
+    private void OnMapAToB(object? sender, RoutedEventArgs e)
+    {
+        if (this.FindControl<TextBox>("MapInput")?.Text is { } input
+            && long.TryParse(input, out var aTime)
+            && this.FindControl<TextBlock>("MapResult") is { } result)
+        {
+            result.Text = _timeline.MapAToB(aTime) is { } mapped ? $"B = {mapped:N0} µs" : "매핑 불가(세그먼트 밖)";
+        }
     }
 
     private void OnAddRoot(object? sender, RoutedEventArgs e)
@@ -90,6 +118,15 @@ public partial class MainWindow : Window
         if (this.FindControl<ListBox>("RootsList") is { } roots)
         {
             roots.ItemsSource = _viewModel.Roots;
+        }
+        if (this.FindControl<ComboBox>("TimelineVersionBox") is { } timelineBox)
+        {
+            var selected = timelineBox.SelectedItem as string;
+            timelineBox.ItemsSource = _timeline.Versions;
+            if (selected is not null && _timeline.Versions.Contains(selected))
+            {
+                timelineBox.SelectedItem = selected;
+            }
         }
     }
 }
