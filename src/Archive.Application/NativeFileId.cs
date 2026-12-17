@@ -67,6 +67,34 @@ internal static class NativeFileId
         }
     }
 
+    /// <summary>
+    /// N4-08 진단용 — GetId 실패 시 어느 단계(CreateFileW / FILE_ID_INFO 조회)에서
+    /// 어떤 Win32 오류로 실패했는지 반환한다. 동작은 GetId와 동일(관측 전용, 판정 불변).
+    /// </summary>
+    public static (ulong VolumeSerial, ulong Low, ulong High)? GetIdForDiagnostics(string path, out int lastWin32Error)
+    {
+        lastWin32Error = 0;
+        var handle = CreateFileW(
+            path, FileReadAttributes,
+            (uint)(FileShare.ReadWrite | FileShare.Delete),
+            IntPtr.Zero, 3 /* OPEN_EXISTING */, FileFlagBackupSemantics, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            lastWin32Error = Marshal.GetLastWin32Error();
+            return null;
+        }
+        using (handle)
+        {
+            if (!GetFileInformationByHandleEx(handle, FileIdInfoClass, out var info,
+                    (uint)Marshal.SizeOf<FILE_ID_INFO>()))
+            {
+                lastWin32Error = Marshal.GetLastWin32Error();
+                return null;
+            }
+            return (info.VolumeSerialNumber, info.FileId.Low, info.FileId.High);
+        }
+    }
+
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern uint GetFinalPathNameByHandleW(
         SafeFileHandle hFile, StringBuilder lpszFilePath, uint cchFilePath, uint dwFlags);
