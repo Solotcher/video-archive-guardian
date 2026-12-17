@@ -10,6 +10,9 @@ namespace Archive.Application;
 /// - 결과는 candidate_edges에 FINGERPRINT_CANDIDATE로 기록되는 **조사 대상**이며 판정이 아니다 —
 ///   승격·검증은 Stage 8+(교차 검증·정렬·정밀 분석)에서 수행한다. threshold는 recall 우선의 실험 기본값이다.
 /// </summary>
+/// <summary>N4-04 잔여 — Search 단계별 경과(계측용, 동작 불변). 마지막 Search 실행 기준.</summary>
+public sealed record SearchStageTimings(double LoadMs, double IndexMs, double QueryMs, double EdgeSaveMs);
+
 public sealed class FingerprintCandidateSearcher
 {
     public const string EdgeState = "FINGERPRINT_CANDIDATE";
@@ -25,11 +28,17 @@ public sealed class FingerprintCandidateSearcher
         _framesPerSecond = framesPerSecond;
     }
 
+    /// <summary>마지막 Search의 단계별 경과 — 부하 실측(N4-04)용 관측. 동작에는 영향 없다.</summary>
+    public SearchStageTimings? LastStageTimings { get; private set; }
+
     /// <summary>후보 쌍을 산출해 저장하고, 이번 실행에서 발견한 고유 쌍 수를 반환한다.</summary>
     public int Search(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        var swLoad = System.Diagnostics.Stopwatch.StartNew();
         var framesByVersion = LoadCurrentFrameHashes();
+        swLoad.Stop();
+        var swIndex = System.Diagnostics.Stopwatch.StartNew();
         var index = new CandidateIndex();
         foreach (var (versionId, frames) in framesByVersion)
         {
@@ -38,14 +47,24 @@ public sealed class FingerprintCandidateSearcher
                 index.AddFrame(versionId, frameIndex, hash);
             }
         }
+        swIndex.Stop();
+        var swQuery = System.Diagnostics.Stopwatch.StartNew();
 
         // 쌍 증거 집계 — 버전 쌍별 최소 해밍과 히트 프레임 수(연속성 재료)
+        // N4-04 — postings는 쿼리 단계에서 불변이므로 동일 hash의 FindCandidates 결과는 동일하다.
+        // 반복·검정 화면(버전 단위 동일 hash)이 수백만 쿼리를 만들므로 hash별 결과 캐시로
+        // 중복 연산을 제거한다(동일 입력·동일 출력 — recall·topK·overflow 판정 불변).
+        var queryCache = new Dictionary<ulong, CandidateQueryResult>();
         var evidence = new Dictionary<(string A, string B), (int MinHamming, HashSet<int> Frames)>();
         foreach (var (versionId, frames) in framesByVersion)
         {
             foreach (var (frameIndex, hash) in frames)
             {
-                var result = index.FindCandidates(hash, _threshold);
+                if (!queryCache.TryGetValue(hash, out var result))
+                {
+                    result = index.FindCandidates(hash, _threshold);
+                    queryCache[hash] = result;
+                }
                 foreach (var hit in result.Hits)
                 {
                     if (hit.VersionId == versionId)
@@ -68,15 +87,29 @@ public sealed class FingerprintCandidateSearcher
             }
         }
 
+        swQuery.Stop();
+        var queryMs = swQuery.Elapsed.TotalMilliseconds;
+        var swEdge = System.Diagnostics.Stopwatch.StartNew();
+        // N4-04 — edge 저장을 단일 트랜잭션으로 묶는다(원자성 향상, 20만 쿼리 자동 커밋 병목 제거).
+        // UpsertEdge는 중복 행 없음이 보장되고 재실행 멱등이므로 전체 롤백도 정합이다.
         var saved = 0;
-        foreach (var ((a, b), pair) in evidence)
+        using (var edgeTx = _db.Connection.BeginTransaction())
         {
-            ct.ThrowIfCancellationRequested();
-            if (UpsertEdge(a, b, pair.MinHamming))
+            using var checkCmd = _db.Connection.CreateCommand();
+            using var insertCmd = _db.Connection.CreateCommand();
+            foreach (var ((a, b), pair) in evidence)
             {
-                saved++;
+                ct.ThrowIfCancellationRequested();
+                if (UpsertEdge(a, b, pair.MinHamming, edgeTx, checkCmd, insertCmd))
+                {
+                    saved++;
+                }
             }
+            edgeTx.Commit();
         }
+        swEdge.Stop();
+        LastStageTimings = new SearchStageTimings(
+            swLoad.Elapsed.TotalMilliseconds, swIndex.Elapsed.TotalMilliseconds, queryMs, swEdge.Elapsed.TotalMilliseconds);
         return evidence.Count;
     }
 
@@ -85,28 +118,49 @@ public sealed class FingerprintCandidateSearcher
         FrameHashStore.LoadCurrent(_db, _framesPerSecond);
 
     /// <summary>후보 edge 저장(중복 방지 — 동일 쌍의 기존 visual-lsh edge는 상태가 바뀌었어도 재생성하지 않는다). 신규 저장 시 true.</summary>
-    private bool UpsertEdge(string a, string b, int minHamming)
+    /// <summary>
+    /// 후보 edge 저장(중복 방지 — visual-lsh edge의 상태가 바뀌어도 행은 유지). 신규 저장 시 true.
+    /// N4-04 — command를 재사용한다(파싱 제거; 후보 쌍 수십만 건의 반복 저장 병목 실측 대응).
+    /// </summary>
+    private bool UpsertEdge(string a, string b, int minHamming,
+        Microsoft.Data.Sqlite.SqliteTransaction? tx = null,
+        Microsoft.Data.Sqlite.SqliteCommand? check = null,
+        Microsoft.Data.Sqlite.SqliteCommand? insert = null)
     {
-        using var check = _db.Connection.CreateCommand();
-        check.CommandText = """
-            SELECT COUNT(*) FROM candidate_edges
-            WHERE version_a = $a AND version_b = $b AND source_flags = 'visual-lsh';
-            """;
-        check.Parameters.AddWithValue("$a", a);
-        check.Parameters.AddWithValue("$b", b);
+        check ??= _db.Connection.CreateCommand();
+        check.Transaction = tx;
+        if (check.CommandText.Length == 0)
+        {
+            check.CommandText = """
+                SELECT COUNT(*) FROM candidate_edges
+                WHERE version_a = $a AND version_b = $b AND source_flags = 'visual-lsh';
+                """;
+            check.Parameters.Add("$a", SqliteType.Text);
+            check.Parameters.Add("$b", SqliteType.Text);
+        }
+        check.Parameters["$a"].Value = a;
+        check.Parameters["$b"].Value = b;
         if ((long)(check.ExecuteScalar() ?? 0L) > 0)
         {
             return false;
         }
-        using var insert = _db.Connection.CreateCommand();
-        insert.CommandText = """
-            INSERT INTO candidate_edges(version_a, version_b, source_flags, retrieval_score, state)
-            VALUES ($a, $b, 'visual-lsh', $score, $s);
-            """;
-        insert.Parameters.AddWithValue("$a", a);
-        insert.Parameters.AddWithValue("$b", b);
-        insert.Parameters.AddWithValue("$score", (double)minHamming);
-        insert.Parameters.AddWithValue("$s", EdgeState);
+        insert ??= _db.Connection.CreateCommand();
+        insert.Transaction = tx;
+        if (insert.CommandText.Length == 0)
+        {
+            insert.CommandText = """
+                INSERT INTO candidate_edges(version_a, version_b, source_flags, retrieval_score, state)
+                VALUES ($a, $b, 'visual-lsh', $score, $s);
+                """;
+            insert.Parameters.Add("$a", SqliteType.Text);
+            insert.Parameters.Add("$b", SqliteType.Text);
+            insert.Parameters.Add("$score", SqliteType.Real);
+            insert.Parameters.Add("$s", SqliteType.Text);
+        }
+        insert.Parameters["$a"].Value = a;
+        insert.Parameters["$b"].Value = b;
+        insert.Parameters["$score"].Value = (double)minHamming;
+        insert.Parameters["$s"].Value = EdgeState;
         return insert.ExecuteNonQuery() > 0;
     }
 }

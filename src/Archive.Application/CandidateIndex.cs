@@ -29,7 +29,9 @@ public sealed class CandidateIndex
     private readonly int _width;
     private readonly int _maxPostingsPerBand;
     private readonly int _topK;
-    private readonly Dictionary<string, BandPosting> _postings = new();
+    // N4-04 잔여 — BandKey를 ulong로 인코딩한다(1차 실측: 문자열 키 1,600만 생성이 GC 병목,
+    // 100만 지문 검색 45분 미완료). 인코딩만 변경 — posting 내용·판정 로직·recall 동일.
+    private readonly Dictionary<ulong, BandPosting> _postings = new();
     private long _postingCount;
 
     public CandidateIndex(int bands = 8, int width = 8, int maxPostingsPerBand = 4096, int topK = 20)
@@ -140,10 +142,10 @@ public sealed class CandidateIndex
             OverflowSeen: overflowSeen);
     }
 
-    private string BandKey(ulong hash, int band)
+    private ulong BandKey(ulong hash, int band)
     {
         ulong value = (hash >> (band * _width)) & ((1UL << _width) - 1);
-        return $"{band}:{value:x16}";
+        return ((ulong)band << 56) | value; // band < 8, value < 2^width — 충돌 없음
     }
 
     private sealed record PostingEntry(string VersionId, int FrameIndex, ulong Hash);
