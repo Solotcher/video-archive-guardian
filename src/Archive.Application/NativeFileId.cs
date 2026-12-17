@@ -168,6 +168,7 @@ internal static class NativeFileId
     [StructLayout(LayoutKind.Sequential)]
     private struct FILE_RENAME_INFO
     {
+        [MarshalAs(UnmanagedType.Bool)] // Windows BOOLEAN/DWORD union - 4바이트 명시
         public bool ReplaceIfExists;
         public IntPtr RootDirectory;
         public uint FileNameLength;
@@ -193,8 +194,12 @@ internal static class NativeFileId
         var newName = Path.GetFullPath(newPath);
         var nameChars = newName.ToCharArray();
         // FileName 필드의 실제 오프셋(정렬 패딩 포함) 이후에 가변 이름을 붙인다.
+        // N4-08 결함 수정 — MSDN FILE_RENAME_INFO는 FileName을 "NUL-terminated"로 기술한다.
+        // NUL 종결 없이는 파일 시스템이 버퍼 뒤 힙 쓰레기를 이어 읽어 실제 파일명이 손상되는
+        // 것이 실측으로 확정됐다(이름 뒤 쓰레기·간헐 Win32Error=123). FileNameLength는
+        // NUL 미포함 바이트 수를 유지한다(문서 "null not required" 항목과 호환).
         var fixedSize = (int)Marshal.OffsetOf<FILE_RENAME_INFO>(nameof(FILE_RENAME_INFO.FileName));
-        var bufferSize = fixedSize + nameChars.Length * 2;
+        var bufferSize = fixedSize + nameChars.Length * 2 + 2; // + NUL 종결 2바이트
         var buffer = Marshal.AllocHGlobal(bufferSize);
         try
         {
@@ -209,6 +214,7 @@ internal static class NativeFileId
             {
                 Marshal.WriteInt16(buffer, fixedSize + i * 2, nameChars[i]);
             }
+            Marshal.WriteInt16(buffer, fixedSize + nameChars.Length * 2, '\0'); // NUL 종결
             if (!SetFileInformationByHandle(handle, FileRenameInfoClass, buffer, (uint)bufferSize))
             {
                 // PoC 진단 — 실패 원인(Win32 오류 코드)을 노출한다.
