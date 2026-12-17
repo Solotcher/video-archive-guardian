@@ -32,6 +32,18 @@ VFR(setpts), 블러(gblur σ=2), 오디오 +9dB 클리핑, HEVC/AV1 코덱 변�
 
 ## 3. libvmaf 스코어링 결함 (신규 발견 — N4-07 핵심 실측)
 
+> **갱신(빌드 비교 실험 — 사용자 지시 §3)**: 대체 빌드(BtbN ffmpeg N-130073·gcc 16.2.0)에서
+> 동일 대조군 재측정 — **모든 케이스 소수점까지 동일**(identical 97.160481·blur 100.000000·
+> upscale 99.999106·different 0.000000). `benchmarks/results/libvmaf-build-comparison-N408.csv`.
+> **빌드 고유 결함이 아니라 libvmaf v0.6.1 모델의 고유 산출** — ffmpeg 빌드 교체로 해결되지 않는다.
+> 변인 분리: 입력 순서 교체 시 blur 100→50.8(비대칭 — 참조가 blur면 모션/ADM 기준이 달라짐),
+> 모델 명시(vmaf_v0.6.1)·프레임 동기화 최소(setpts/fps 제거)는 결과 무영향.
+> **판정 조정**: "빌드 결함" → "libvmaf v0.6.1 모델이 testsrc2 유형+블러·업스케일 왜곡에서
+> 손상을 식별하지 못하는 모델 한계(PSNR 32dB 차이를 인지하지 못함)". VmafIsDefect 방어는
+> "VMAF가 품질 차이를 반영하지 못하는 구간을 제외"하는 목적으로 유지 타당 — 단, 근본 원인은
+> 모델 한계이므로 상류(libvmaf) 대응 여부는 별도. VMAF 단독 보존 판정 금지는 기존 구조로 유지
+> (QualityMeasurer는 근거 표시만·TrackQualityComparer는 vmaf 미포함 → Unknown 차원 → Hold).
+
 **재현**: 참조(원본 1080p) vs gblur·lanczos-업스케일 변형에서 VMAF 99.73~100.000000 포화.
 **교차 검증**:
 - ffmpeg `psnr` 필터(같은 프레임): 25.5~32dB — 명백한 픽셀 차이 존재
@@ -41,11 +53,11 @@ VFR(setpts), 블러(gblur σ=2), 오디오 +9dB 클리핑, HEVC/AV1 코덱 변�
 - libvmaf 자체 정상성: smptebars vs testsrc2 → 0.0, 동일 소스 자기비교 → 99.79 (필터 동작 정상)
 - 입력 뒤집기(blur=참조) → 50.8: 비대칭 극단으로 참조 방향 의존성도 비정상
 
-**결론**: ffmpeg 9.0.1 동봉 libvmaf(v0.6.1, 빌드 4991d2b5)의 스코어링 단계 결함 —
-블러·업스케일 유형 왜곡 쌍에서 점수 포화. **저차이(고품질) 쌍의 VMAF 절대값 신뢰 불가.**
+**결론**: libvmaf v0.6.1 모델의 스코어링 한계 — 블러·업스케일 유형 왜곡 쌍에서 점수 포화
+(빌드 무관 — gyan·BtbN 동일). **저차이(고품질) 쌍의 VMAF 절대값 신뢰 불가.**
 
 **방어(구현 완료, fail closed)**: `QualityMeasurer.VmafIsDefect(vmaf >= 99.95)` —
-결함 지문인 창별 VMAF는 측정 실패로 처리(행 기록 금지, 기존 근거 유지).
+VMAF가 품질 차이를 반영하지 못하는 구간은 측정 실패로 처리(행 기록 금지, 기존 근거 유지).
 완전 동일 쌍은 Stage 12 CROSS 경로에 없으므로 오탐 없음(자기비교 실측 99.79 < 임계).
 테스트: N407QualityWindowsTests 8/8(다구간 3 + 결함 감지 5).
 
@@ -72,6 +84,8 @@ VFR(setpts), 블러(gblur σ=2), 오디오 +9dB 클리핑, HEVC/AV1 코덱 변�
 
 ## 6. 후속
 
-- libvmaf 결함: ffmpeg 빌드 교체 시 재실측(사용자 승인 필요 — 의존성 변경)
+- libvmaf 스코어링 한계: **빌드 무관 확정**(BtbN 비교) — 모델 한계이므로 상류(libvmaf) 대응 여부는 별도.
+  대조 실험 CSV: `benchmarks/results/libvmaf-build-comparison-N408.csv`(4케이스×2빌드×4변인).
+  BtbN 빌드는 검증용 별도 scratch에만 존재 — 실행 파일 교체 없음(라이선스: GPL 빌드·검증용 로컬 사용·배포 없음).
 - pdq-review 및 VMAF 모델 버전 기록은 N4-05에서 연계
 - 다구간 샘플링 임계(3창)는 실측 비용과 손상 검출율로 재조정 가능 — 현재 비용 상한 기반
