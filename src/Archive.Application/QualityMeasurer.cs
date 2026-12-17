@@ -12,7 +12,8 @@ public sealed record QualityMeasureReport(int MeasuredPairs);
 /// P1-015 — 실제 품질 평가(next3 §8, AUD-015). Stage 12 대리 지표를 FFmpeg 실측으로 보강한다.
 /// - 측정 대상은 참조 관계가 적절한 쌍뿐이다: Stage 11 VERIFIED 커버리지가 있어 동일 시간축 대응이
 ///   검증된 쌍(PRD §8 "VMAF/SSIM/PSNR은 참조 관계가 적절한 경우에만 활용").
-/// - 측정 구간은 VERIFIED 최장 구간(상한 10s)의 세그먼트 대응 구간 — 동일 시간축 비교(next3 §403).
+/// - 측정 구간은 VERIFIED 최장 구간을 10s 창으로 균등 분할한 최대 3창(N4-07 다구간) — 창별 VMAF,
+///   분석 범위는 params.windows로 표시. 세그먼트 오프셋으로 동일 시간축 비교(next3 §403).
 /// - 영상: libvmaf(참조 실측), blockdetect·blurdetect(파일별 무참조). 오디오: volumedetect(클리핑·무음·레벨).
 /// - 측정 실패·도구 부재는 그 쌍을 건너뛴다 — 기존 Stage 12 근거를 유지한다(fail closed).
 /// - 판정은 근거 표시일 뿐 자동 보존 결정에 쓰이지 않는다(PRD §9.3).
@@ -24,6 +25,10 @@ public sealed class QualityMeasurer
     public const long MaxSegmentUs = 10_000_000;
     /// <summary>VMAF 프레임 정렬용 통일 fps — 양쪽 동일 변환(측정 파라미터로 기록).</summary>
     public const double MeasureFps = 30.0;
+    /// <summary>쌍당 측정 창 상한 — 비용 한계(N4-07: 10s 창 × 3창 = 30s 측정 상한).</summary>
+    public const int MaxWindows = 3;
+    /// <summary>VMAF 결함 의심 임계 — 이상이면 측정 실패 처리(fail closed).</summary>
+    public const double VmafDefectThreshold = 99.95;
 
     private readonly Database _db;
     private readonly MediaWorker _worker;
@@ -91,9 +96,6 @@ public sealed class QualityMeasurer
         {
             return false; // 정렬 세그먼트 근거 없음 — 오프셋 미확정
         }
-        var (startX, endX) = ClampTo(run.Value.StartUs, run.Value.EndUs, MaxSegmentUs);
-        var (startY, endY) = (startX + segment.Off, endX + segment.Off);
-
         var (sizeA, sizeB) = (MediaSize(a), MediaSize(b));
         var width = Math.Min(sizeA.W, sizeB.W);
         var height = Math.Min(sizeA.H, sizeB.H);
@@ -102,13 +104,25 @@ public sealed class QualityMeasurer
             return false; // 해상도 근거 없음 — 측정 불가
         }
 
+        // 다구간 측정(N4-07) — 런을 창으로 균등 분할해 창별 VMAF: 중앙 10s 샘플이 놓치는
+        // 일부 구간 손상을 관측한다. 창 하나라도 미산출이면 측정 실패로 처리한다(fail closed).
+        var windows = SplitWindows(run.Value.StartUs, run.Value.EndUs, MaxSegmentUs, MaxWindows);
+        var (startX, endX) = (windows[0].StartUs, windows[0].EndUs); // 첫 창 — block/blur/audio 공통 구간
+        var (startY, endY) = (startX + segment.Off, endX + segment.Off);
         var durSec = (endX - startX) / 1_000_000.0;
-        var stderrVmaf = _worker.RunVmaf(pathA, pathB, width, height,
-            startX / 1_000_000.0, startY / 1_000_000.0, durSec, ct);
-        var vmaf = ParseLastNumber(stderrVmaf, "VMAF score:");
-        if (vmaf is null)
+        var windowResults = new List<(long StartUs, long EndUs, double Vmaf)>();
+        foreach (var (ws, we) in windows)
         {
-            return false; // VMAF 미산출 — 측정 실패(행 기록 금지)
+            var stderrVmaf = _worker.RunVmaf(pathA, pathB, width, height,
+                ws / 1_000_000.0, (ws + segment.Off) / 1_000_000.0, (we - ws) / 1_000_000.0, ct);
+            var vmaf = ParseLastNumber(stderrVmaf, "VMAF score:");
+            if (vmaf is null || VmafIsDefect(vmaf.Value))
+            {
+                // 미산출 또는 결함 지문(N4-07 실측: 내부 PSNR 34dB에도 100.000000 고정 반환) —
+                // 행 기록 금지(fail closed). 완전 동일 쌍은 Stage 12 CROSS 경로에 없어 오탐 없음.
+                return false;
+            }
+            windowResults.Add((ws, we, vmaf.Value));
         }
 
         var stderrFx = _worker.RunSegmentFilter(pathA, "blockdetect,blurdetect", startX / 1_000_000.0, durSec, audio: false, ct);
@@ -125,7 +139,8 @@ public sealed class QualityMeasurer
         {
             measured = new
             {
-                vmaf,
+                // 창별 최소값(가장 나쁜 구간) — 요약은 보수적으로, 창별 값은 params.windows에
+                vmaf = windowResults.Min(w => w.Vmaf),
                 blockA,
                 blockB,
                 blurA,
@@ -135,12 +150,20 @@ public sealed class QualityMeasurer
             },
             @params = new
             {
-                segmentStartUs = startX,
-                segmentEndUs = endX,
+                segmentStartUs = windowResults[0].StartUs,
+                segmentEndUs = windowResults[0].EndUs,
                 offsetUs = segment.Off,
                 measureFps = MeasureFps,
                 scaledTo = $"{width}x{height}",
                 ffmpegVersion,
+                // 분석 범위 표시(N4-07) — 측정한 창(구간)과 창별 VMAF.
+                // blockdetect·blurdetect·volumedetect는 파일 특성 근사로 첫 창 측정(비용 상한).
+                windows = windowResults.Select(w => new
+                {
+                    startUs = w.StartUs,
+                    endUs = w.EndUs,
+                    vmaf = w.Vmaf,
+                }).ToList(),
             },
         });
         return true;
@@ -184,14 +207,26 @@ public sealed class QualityMeasurer
         return (w, h);
     }
 
-    private (long Start, long End) ClampTo(long startUs, long endUs, long maxUs)
+    /// <summary>
+    /// 런을 maxWindowUs 이하 창으로 균등 분할한다(최대 maxWindows개) — 첫·중간·끝을 고르게
+    /// 커버해 일부 구간 손상이 샘플에 걸리도록 한다(N4-07). 런이 창 1개면 그대로 반환.
+    /// </summary>
+    internal static List<(long StartUs, long EndUs)> SplitWindows(long startUs, long endUs, long maxWindowUs, int maxWindows)
     {
-        if (endUs - startUs <= maxUs)
+        var total = endUs - startUs;
+        if (total <= maxWindowUs)
         {
-            return (startUs, endUs);
+            return [(startUs, endUs)];
         }
-        var center = (startUs + endUs) / 2;
-        return (center - maxUs / 2, center + maxUs / 2);
+        var count = Math.Min(maxWindows, (int)Math.Ceiling(total / (double)maxWindowUs));
+        var step = count > 1 ? (total - maxWindowUs) / (count - 1) : 0;
+        var windows = new List<(long, long)>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var s = startUs + step * i;
+            windows.Add((s, s + maxWindowUs));
+        }
+        return windows;
     }
 
     /// <summary>쌍의 VERIFIED 최장 구간 — 참조 관계(동일 시간축 대응 검증)의 근거. 없으면 null.</summary>
@@ -292,6 +327,13 @@ public sealed class QualityMeasurer
         cmd.Parameters.AddWithValue("$id", versionId);
         return cmd.ExecuteScalar() as string;
     }
+
+    /// <summary>
+    /// VMAF 결함 감지(N4-07 실측) — ffmpeg 9.0.1 동봉 libvmaf(v0.6.1)에서 명백히 다른 쌍
+    /// (내부 PSNR 34dB)에 VMAF 100.000000을 반환하는 스코어링 결함이 재현됨. 정상 자기비교도
+    /// 코덱 진동으로 99.79이므로 임계 이상은 측정 불가로 처리한다(한계 기록: CP-062).
+    /// </summary>
+    internal static bool VmafIsDefect(double vmaf) => vmaf >= VmafDefectThreshold;
 
     /// <summary>stderr 로그에서 "label: value" 형식의 마지막 수치를 파싱한다(초기 필터 로그 노이즈 무시).</summary>
     private static double? ParseLastNumber(string stderr, string label)
