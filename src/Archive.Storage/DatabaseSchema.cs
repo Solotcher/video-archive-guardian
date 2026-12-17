@@ -263,6 +263,8 @@ public static class DatabaseSchema
         """,
         // 명시 인덱스 (PRD §12.1)
         "CREATE INDEX IF NOT EXISTS idx_files_volume_fsfile ON files(volume_id, fs_file_id);",
+        // N4-01 — paths.file_id 조회(link_count 갱신·경로 대응)를 SEARCH로 전환한다(전체 스캔 제거).
+        "CREATE INDEX IF NOT EXISTS idx_paths_file ON paths(file_id);",
         "CREATE INDEX IF NOT EXISTS idx_file_versions_file ON file_versions(file_id);",
         "CREATE INDEX IF NOT EXISTS idx_file_versions_size ON file_versions(size_bytes);",
         "CREATE INDEX IF NOT EXISTS idx_jobs_state_priority ON jobs(state, priority);",

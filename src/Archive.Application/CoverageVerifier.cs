@@ -199,8 +199,10 @@ public sealed class TrackVerifier
     }
 
     /// <summary>
-    /// GA-007 — 트랙별 오디오 내용 증거: B 오디오 트랙 수와 일치하는 증거 목록으로만 전체 검증을 인정한다.
-    /// 하나라도 Different면 Different 격상, 전체 Same일 때만 AudioContentVerified=true.
+    /// GA-007 + AUDIT-004 — 트랙별 오디오 내용 증거: B 오디오 트랙 수와 일치하는 증거 목록으로만 전체
+    /// 검증을 인정한다. AUDIT-004(N4-00): Different가 없어도 Unknown·OnlyIn 증거가 섞이면 Same으로
+    /// 승격하지 않는다(fail closed) — 모든 대응 트랙의 증거가 실제 Same일 때만 AudioContentVerified=true.
+    /// Different 증거는 Different 격상, Unknown/누락/중복 대응은 미검증(null 증거)으로 둔다.
     /// </summary>
     public TrackComparison VerifyTracks(
         IReadOnlyList<TrackInfo> tracksA,
@@ -210,13 +212,13 @@ public sealed class TrackVerifier
         var bAudioCount = tracksB.Count(t => t.Type == "Audio");
         // 증거 수가 B 오디오 트랙 수와 일치할 때만 전체 커버로 인정한다(불일치면 메타만으로 판정 — 미검증).
         var fullyCovered = audioContentEvidencePerTrack.Count == bAudioCount && bAudioCount > 0;
-        var aggregate = fullyCovered && audioContentEvidencePerTrack.Contains(TrackPresence.Different)
-            ? TrackPresence.Different
-            : fullyCovered ? TrackPresence.Same : (TrackPresence?)null;
+        var hasDifferent = fullyCovered && audioContentEvidencePerTrack.Contains(TrackPresence.Different);
+        var allSame = fullyCovered && audioContentEvidencePerTrack.All(e => e == TrackPresence.Same);
+        var aggregate = hasDifferent ? TrackPresence.Different : allSame ? TrackPresence.Same : (TrackPresence?)null;
         var result = VerifyTracks(tracksA, tracksB, aggregate);
-        if (fullyCovered)
+        if (allSame)
         {
-            // 트랙별 증거가 전체를 커버하므로 단일 증거 규칙(audioCount==1)과 무관하게 전체 검증 성립
+            // 모든 대응 트랙의 증거가 Same일 때만 전체 검증 성립(GA-007 단일 증거 규칙과 무관)
             result = result with { AudioContentVerified = result.Audio == TrackPresence.Same };
         }
         return result;

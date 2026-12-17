@@ -91,9 +91,23 @@ public sealed class Scanner
 
         try
         {
-            // P1-010 — 자체 재귀 순회: recursive 설정 적용, 접근 불가 디렉터리 구분, 파일 단위 오류 지속
-            Walk(rootPath, depth: 0, recursive, newGeneration, rootId, VolumeIdOf(rootId), destRoots,
-                inaccessibleDirs, ref scanned, ref added, ref changed, ref failed, ref skipped, ref reparseDirs, ct);
+            // N4-01 — 배치 트랜잭션: 파일당 autocommit(synchronous=FULL fsync) 비용을 배치 커밋으로
+            // 분산한다. 취소 시 현재 배치는 롤백되고 generation도 미확정이므로 missing 오판이 없다
+            // (부분 기록은 다음 스캔이 재발견한다 — next4 §3 N4-01 "배치 원자성·취소 시 missing 오판 방지").
+            const int batchFiles = 500;
+            var tx = _db.Connection.BeginTransaction();
+            try
+            {
+                // P1-010 — 자체 재귀 순회: recursive 설정 적용, 접근 불가 디렉터리 구분, 파일 단위 오류 지속
+                Walk(rootPath, depth: 0, recursive, newGeneration, rootId, VolumeIdOf(rootId), destRoots,
+                    inaccessibleDirs, ref scanned, ref added, ref changed, ref failed, ref skipped, ref reparseDirs, ct);
+                tx.Commit();
+            }
+            catch
+            {
+                try { tx.Rollback(); } catch { /* 취소 중 롤백 실패는 무시 — generation 미확정으로 정합 유지 */ }
+                throw;
+            }
         }
         catch (OperationCanceledException)
         {
@@ -311,11 +325,14 @@ public sealed class Scanner
         cmd.ExecuteNonQuery();
     }
 
-    /// <summary>files upsert — fs_file_id로 hardlink/rename을 재연결한다. 내부 file_id 반환.</summary>
+    /// <summary>files upsert — fs_file_id로 hardlink/rename을 재연결한다. 내부 file_id 반환.
+    /// N4-01 — volume_id를 조회 조건에 포함해 복합 인덱스(idx_files_volume_fsfile)를 SEARCH로
+    /// 사용한다(단독 fs_file_id 조회는 커버링 인덱스 전체 스캔 — O(N²) 비선형 원인, AUDIT-004).</summary>
     private long UpsertFile(string volumeId, string fsFileId)
     {
         using var sel = _db.Connection.CreateCommand();
-        sel.CommandText = "SELECT file_id FROM files WHERE fs_file_id = $fid LIMIT 1;";
+        sel.CommandText = "SELECT file_id FROM files WHERE volume_id = $v AND fs_file_id = $fid LIMIT 1;";
+        sel.Parameters.AddWithValue("$v", volumeId);
         sel.Parameters.AddWithValue("$fid", fsFileId);
         var existing = sel.ExecuteScalar() as long?;
         if (existing is not null)

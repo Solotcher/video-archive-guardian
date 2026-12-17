@@ -11,7 +11,7 @@
 - 기술 선정: C# / .NET 10 LTS / Avalonia (MIT), FFmpeg·PDQ·Chromaprint 조합 — [ADR-0001~0005](docs/adr/)
 - 디코딩 실측: CPU 기본 + D3D11VA(RX 7600)는 HEVC 연속 분석 한정 보조 — [결과](docs/research/ffmpeg-decode-paths.md)
 - Domain 골격 구현 착수 (`src/Archive.Domain`, 단위 테스트 15개 통과)
-- **Phase 1 구현은 사용자 승인 대기** (진행 계획: [STATUS.md](docs/STATUS.md))
+- **Phase 1 읽기 전용 MVP 구현 완료 — GATE B 독립 검수 대기** (진행: [STATUS.md](docs/STATUS.md), 검수 요청: [GATE-B-SUBMISSION.md](docs/gate/GATE-B-SUBMISSION.md), 4차 지시서: [next4.md](docs/next4.md))
 
 ## 문서 지도
 
