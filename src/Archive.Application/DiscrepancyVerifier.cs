@@ -86,10 +86,9 @@ public sealed class DiscrepancyVerifier
         var spanLookup = spans.Select(s => (s.AStart, s.AEnd, s.Off)).ToList();
 
         // A축 공백 검증 — 공백은 **검증된 커버리지(VERIFIED+CANDIDATE) 기준**(Stage 11이 spans보다
-        // 넓게 승격할 수 있으므로 spans 기준 계산은 VERIFIED와 겹친다 — AUDIT 실측).
-        var verifiedA = LoadIntervals(a, "VERIFIED");
-        var candidateA = LoadIntervals(a, "CANDIDATE");
-        foreach (var gap in GapsOf(coveredIntervals(verifiedA, candidateA), durA.Value))
+        // 넓게 승격할 수 있으므로 spans 기준 계산은 VERIFIED와 겹친다 — 실측).
+        var coveredA = CoveredIntervals(a);
+        foreach (var gap in GapsOf(coveredA, durA.Value))
         {
             var off = OffsetForGap(spanLookup, gap);
             var (regions, unknown) = ProbeGap(pathA, pathB, gap, off, durA.Value, durB.Value, ct);
@@ -98,11 +97,10 @@ public sealed class DiscrepancyVerifier
         }
 
         // B축 공백 검증 — 오프셋 반전(off' = -off), X=B 축, 공백은 커버리지 기준
-        var verifiedB = LoadIntervals(b, "VERIFIED");
-        var candidateB = LoadIntervals(b, "CANDIDATE");
+        var coveredB = CoveredIntervals(b);
         var spanLookupB = spans.Select(s => (s.BStart, s.BEnd, -s.Off)).ToList();
         var bRegions = new List<(long Start, long End, string Reason)>();
-        foreach (var gap in GapsOf(coveredIntervals(verifiedB, candidateB), durB.Value))
+        foreach (var gap in GapsOf(coveredB, durB.Value))
         {
             var off = OffsetForGap(spanLookupB, gap);
             var (regions, unknown) = ProbeGap(pathB, pathA, gap, off, durB.Value, durA.Value, ct);
@@ -116,32 +114,23 @@ public sealed class DiscrepancyVerifier
     }
 
     /// <summary>검증된 커버리지(VERIFIED+CANDIDATE) 합집합 구간 — 공백 계산 기준.</summary>
-    private List<(long Start, long End)> coveredIntervals(List<Interval> verified, List<Interval> candidate) =>
-        IntervalSet.From(verified.Concat(candidate)).Intervals.Select(i => (i.StartUs, i.EndUs)).ToList();
-
-    private List<Interval> LoadIntervals(string versionId, string status)
+    private List<(long Start, long End)> CoveredIntervals(string versionId)
     {
         var intervals = new List<Interval>();
         using var cmd = _db.Connection.CreateCommand();
         cmd.CommandText = """
             SELECT c.start_us, c.end_us FROM coverage c
             JOIN files f ON f.current_version = c.version_id
-            WHERE c.version_id = $v AND c.comparison_scope = $s AND c.status = $st;
+            WHERE c.version_id = $v AND c.comparison_scope = $s AND c.status IN ('VERIFIED', 'CANDIDATE');
             """;
         cmd.Parameters.AddWithValue("$v", versionId);
         cmd.Parameters.AddWithValue("$s", SpanCoverageWriter.Scope);
-        cmd.Parameters.AddWithValue("$st", status);
         using var r = cmd.ExecuteReader();
         while (r.Read())
         {
-            var s = Math.Max(0, r.GetInt64(0));
-            var e = Math.Min(r.GetInt64(1), r.GetInt64(1));
-            if (e > s)
-            {
-                intervals.Add(new Interval(s, e));
-            }
+            intervals.Add(new Interval(r.GetInt64(0), r.GetInt64(1)));
         }
-        return intervals;
+        return IntervalSet.From(intervals).Intervals.Select(i => (i.StartUs, i.EndUs)).ToList();
     }
 
     /// <summary>공백 구간을 1초 창으로 관측한다 — 불일치 확정 창을 병합해 (구간, 사유) 목록과 Unknown 유지 창 수를 반환.</summary>

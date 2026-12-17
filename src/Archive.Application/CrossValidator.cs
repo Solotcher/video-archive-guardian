@@ -153,12 +153,7 @@ public sealed class CrossValidationRunner
         foreach (var (edgeId, a, b) in CandidatePairs())
         {
             ct.ThrowIfCancellationRequested();
-            var fa = _audio.GetCached(a);
-            var fb = _audio.GetCached(b);
-            var comparison = fa is null || fb is null
-                ? new AudioComparison(AudioMatchState.NoEvidence, 0, 0, LowInfo: false)
-                : CrossValidator.CompareAudioWithOffset(fa.RawFingerprint, fb.RawFingerprint);
-
+            var comparison = ComparePair(a, b);
             var state = comparison.State switch
             {
                 AudioMatchState.Same => CrossValidator.VerifiedState,
@@ -176,6 +171,44 @@ public sealed class CrossValidationRunner
             }
         }
         return (verified, conflicts, inconclusive);
+    }
+
+    /// <summary>N4-04 — 쌍의 오디오 비교. 멀티트랙(양쪽 오디오 트랙 수 동일·2 이상)이면 트랙별 비교:
+    /// 하나라도 Different면 Different 격상(언어·인덱스만으로 동일 확정 금지), 모두 Same이면 Same,
+    /// 트랙 수 불일치·증거 누락은 Unknown으로 남긴다(GA-007 — 미검증 트랙을 Same으로 승격 금지).</summary>
+    internal AudioComparison ComparePair(string a, string b)
+    {
+        var trackCount = _audio.AudioTrackCount(a);
+        if (trackCount < 2 || _audio.AudioTrackCount(b) != trackCount)
+        {
+            var fa = _audio.GetCached(a);
+            var fb = _audio.GetCached(b);
+            return fa is null || fb is null
+                ? new AudioComparison(AudioMatchState.NoEvidence, 0, 0, LowInfo: false)
+                : CrossValidator.CompareAudioWithOffset(fa.RawFingerprint, fb.RawFingerprint);
+        }
+
+        AudioMatchState aggregate = AudioMatchState.Same;
+        for (int track = 0; track < trackCount; track++)
+        {
+            var fa = _audio.GetCached(a, 0, track);
+            var fb = _audio.GetCached(b, 0, track);
+            if (fa is null || fb is null || fa.RawFingerprint.Length == 0 || fb.RawFingerprint.Length == 0)
+            {
+                aggregate = AudioMatchState.Uncertain; // 지원 불가 트랙 — Unknown
+                continue;
+            }
+            var trackComparison = CrossValidator.CompareAudioWithOffset(fa.RawFingerprint, fb.RawFingerprint);
+            if (trackComparison.State == AudioMatchState.Different)
+            {
+                return trackComparison; // 하나라도 상이 — 상충 격상
+            }
+            if (trackComparison.State != AudioMatchState.Same)
+            {
+                aggregate = AudioMatchState.Uncertain; // 확정 불가 트랙 — Unknown
+            }
+        }
+        return new AudioComparison(aggregate, 0, 0, LowInfo: false);
     }
 
     /// <summary>현재 버전 간 FINGERPRINT_CANDIDATE 쌍만 대상(INV-05 — 과거 버전 제외).</summary>
