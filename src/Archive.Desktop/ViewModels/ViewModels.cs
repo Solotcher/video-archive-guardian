@@ -19,6 +19,7 @@ public sealed record TimelineSegment(string Kind, long StartUs, long EndUs)
     {
         "VERIFIED" => "#3FB27F",
         "CANDIDATE" => "#D9A441",
+        "UNIQUE_OBSERVED" => "#5B8DEF",
         _ => "#8A8F98",
     };
 
@@ -26,6 +27,7 @@ public sealed record TimelineSegment(string Kind, long StartUs, long EndUs)
     {
         "VERIFIED" => "정밀 검증",
         "CANDIDATE" => "후보",
+        "UNIQUE_OBSERVED" => "고유 확인(비교 대상 기준)",
         _ => "미분석",
     };
 

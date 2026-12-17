@@ -84,6 +84,9 @@ public sealed class AudioFingerprinter
         System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes($"{Algorithm}:{lengthSeconds}")))[..16];
 
+    /// <summary>N4-02 — 현재 파라미터(기본 길이)로 완전 캐시가 존재하는지(구버전 캐시는 미해당).</summary>
+    public bool HasCachedFingerprints(string versionId) => GetCached(versionId, 0) is not null;
+
     /// <summary>캐시된 raw 지문 조회(재계산 없음). Stage 8 교차 검증이 파일 재접근 없이 사용한다.</summary>
     public AudioFingerprint? GetCached(string versionId, int lengthSeconds = 0) =>
         GetCached(versionId, ParamsHash(lengthSeconds));

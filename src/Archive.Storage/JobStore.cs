@@ -84,6 +84,52 @@ public sealed class JobStore
         return Get(jobId);
     }
 
+    /// <summary>
+    /// N4-02 — 멱등 키로 작업을 획득한다(단일 worker 경로). QUEUED 또는 lease 만료 RUNNING이면
+    /// RUNNING 전환(attempts+1) 후 반환, 다른 worker가 유효 lease로 보유 중이면 null, Succeeded/Failed면
+    /// 현재 상태 그대로 반환한다.
+    /// </summary>
+    public Job? TryAcquireLeaseByIdempotencyKey(string idempotencyKey, TimeSpan leaseDuration)
+    {
+        var job = FindByIdempotencyKey(idempotencyKey);
+        if (job is null)
+        {
+            return null;
+        }
+        var now = DateTimeOffset.UtcNow;
+        var acquirable = job.State == JobState.Queued
+            || (job.State == JobState.Running
+                && job.LeaseUntilUtc is not null
+                && DateTimeOffset.Parse(job.LeaseUntilUtc, System.Globalization.CultureInfo.InvariantCulture) < now);
+        if (!acquirable)
+        {
+            return job; // Succeeded/Failed 또는 유효 lease 보유 중
+        }
+
+        var until = now.Add(leaseDuration).ToString("o");
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            UPDATE jobs SET state = 'RUNNING', attempts = attempts + 1, lease_until_utc = $until
+            WHERE job_id = $id AND (state = 'QUEUED' OR state = 'RUNNING');
+            """;
+        cmd.Parameters.AddWithValue("$until", until);
+        cmd.Parameters.AddWithValue("$id", job.JobId);
+        cmd.ExecuteNonQuery();
+        return Get(job.JobId);
+    }
+
+    /// <summary>N4-02 — 취소·중단된 RUNNING 작업을 QUEUED로 되돌린다(lease 폐기 — 재실행 대상).</summary>
+    public void ResetToQueued(string jobId)
+    {
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            UPDATE jobs SET state = 'QUEUED', lease_until_utc = NULL
+            WHERE job_id = $id AND state IN ('QUEUED', 'RUNNING');
+            """;
+        cmd.Parameters.AddWithValue("$id", jobId);
+        cmd.ExecuteNonQuery();
+    }
+
     public void UpdateCheckpoint(string jobId, string checkpoint)
     {
         using var cmd = _db.Connection.CreateCommand();

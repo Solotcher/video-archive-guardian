@@ -67,6 +67,21 @@ public class P1016CorpusTests : IDisposable
 
         // 경계 오차 — trim·클립 정답 구간 대비 VERIFIED 경계(µs)
         Assert.NotEmpty(report.BoundaryErrorsUs);
+        using (var diag = _db.Connection.CreateCommand())
+        {
+            diag.CommandText = """
+                SELECT version_id, start_us, end_us FROM coverage
+                WHERE comparison_scope = 'partial-duplicate' AND status = 'VERIFIED'
+                ORDER BY version_id, start_us;
+                """;
+            using var r = diag.ExecuteReader();
+            var rows = new List<string>();
+            while (r.Read())
+            {
+                rows.Add($"{r.GetString(0)[..8]}[{r.GetInt64(1) / 1e6:F1}..{r.GetInt64(2) / 1e6:F1}]");
+            }
+            Console.WriteLine("VERIFIED-BOUNDS: " + string.Join(" | ", rows));
+        }
         Console.WriteLine("BOUNDS: " + string.Join(", ", report.BoundaryErrorsUs.Select(e => $"{e / 1_000.0:F0}ms")));
         Assert.All(report.BoundaryErrorsUs, e => Assert.True(Math.Abs(e) <= 2_000_000,
             $"경계 오차 초과: {e / 1_000.0:F0}ms — 허용 2s(sparse 스텝+dense 오차)"));

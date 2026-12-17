@@ -1,4 +1,4 @@
-# Video Archive Guardian — 작업 상태 (STATUS)
+﻿# Video Archive Guardian — 작업 상태 (STATUS)
 
 > 이 파일은 세션 재개의 단일 진실 원천이다. 매 작업 완료 시 갱신한다. (PRD §20.4 템플릿)
 > 원격 저장소: GitHub `video-archive-guardian` (Public) — 주소는 최종 보고 및 `git remote -v`로 확인.
@@ -6,25 +6,24 @@
 
 ```text
 project_prd_version: 1.0
-phase: P1/next4 (4차 지시서 v4.0 — N4-00 기준선·N4-01 스캔 비선형 해소 완료, N4-02 진행 예정)
-active_task: N4-02 Stage 4 분석 분류·예약 연결 착수 전
-state: N4-00·N4-01 완료(커밋 대기 — next4 §1.7 자동 커밋 금지), N4-02~03 우선 순차
+phase: P1/next4 (4차 지시서 v4.0 — N4-00~02 완료, N4-03 부분 완료·중간 삽입 BLOCKED)
+active_task: N4-03 중간 삽입 관측을 위한 Stage 8/9 설계 변경 사용자 결정 대기
+state: N4-00~02 완료, N4-03 부분 완료(앞 추가·동일 복제본 실측 완료, 중간 삽입 BLOCKED — CP-061)
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: CP-058 (N4-01 완료, 미커밋 — 기준 HEAD cfa0635)
-last_completed_task: N4-01 — 스캔 비선형 원인 3건 실측(EXPLAIN: files 커버링 인덱스 전체 스캔·paths 스캔·fsync) → 개선(volume_id 조건 SEARCH 전환·idx_paths_file 가산·단일 원자 트랜잭션) → 전후: 1만 75.6s→8.9s(8.5배), 5만 1508.4s→216.2s(7.0배, 목표 5분 달성), 스케일 24.3배는 미달(디스크 I/O 바운드 — N4-02 병렬화 후속). 상세: docs/checkpoints/CP-058-n401-scan-perf.md
-changed_files(N4-00~01, 미커밋): CoverageVerifier.cs, Scanner.cs, DatabaseSchema.cs, tests/Unit/Audit004TrackEvidenceTests.cs(신규)·N401ScanDiagTests.cs(신규), README.md, docs/gate/GATE-B-SUBMISSION.md, docs/next4.md(신규), docs/audit/AUDIT-004.md(신규), docs/checkpoints/CP-057·058(신규), docs/STATUS.md
-contracts_or_ADR_changes: DB 스키마 — idx_paths_file 가산 인덱스(가산 마이그레이션, IF NOT EXISTS·DROP INDEX 롤백 가능 — next4 §2 허용). 신규 의존성 없음
+checkpoint_commit: CP-061 (N4-03 부분 완료, 미커밋 — 커밋 기준 HEAD 03c584d)
+last_completed_task: N4-03 진행 — DiscrepancyVerifier 구현 완료(1초 창 dense 관측·방향별 소유 기록·Unknown 유지 fail closed·근거 quality 기록), 앞 추가·동일 복제본 테스트 통과, 중간 삽입(concat 영상) 시나리오 디버깅 필요 — 재개 위치 CP-060. docs/audit/AUDIT-004.md·GATE-B-SUBMISSION 갱신(N4-00분)
+changed_files(N4-03, 미커밋): DiscrepancyVerifier.cs(신규), AnalysisPipeline.cs(N4-03 연결), tests/Unit/N403DiscrepancyTests.cs(4건 중 2통과·2미완), docs/checkpoints/CP-060(신규)
+contracts_or_ADR_changes: DB 스키마 v2 유지(coverage status=UNIQUE_OBSERVED 추가 사용, quality metric_version=n403-v1). 신규 의존성 없음
 commands_run_and_exit_codes:
-  - dotnet test → 성공(380/380 Category!=Load — N4-00, 374+6=380 재확인 N4-01, 12m55s·11m34s + RGA002 단독 4/4)
-  - 부하(Category=Load) → 개선 후 1만 스캔 8.9s·5만 216.2s(2/2 통과)
-  - git commit/push → **미수행(next4 §1.7 자동 커밋 금지 — 사용자 승인 대기)**
-tests_passed / failed / not_run: 380(+4) / 0 / 0 (dotnet test 실측; 부하 별도 2/2 — 소규모 합성 범위)
+  - dotnet test → N403DiscrepancyTests 2/4(나머지 진행 중), 이전 전체 388/388 + RGA002 4/4
+  - git commit/push → **03c584d 푸시 완료, N4-02분(N4-03 포함) 미커밋 — 사용자 승인 대기**
+tests_passed / failed / not_run: N403 2/4(진행 중) / 전체 이전 기준 388(+4) / 0 — N4-03 완료 후 전체 회귀 재실행 필요
 fixture_and_dependency_versions: .NET 10, xUnit, Microsoft.Data.Sqlite, fpcalc 1.6.2(동봉) - repo 고정
 safety_invariants_verified: P1-000 파일 변경 잠금 유지(Stage 13도 읽기 전용 dry-run), INV-01~07 유지(트랙 충돌 자동 처리 금지 INV-02, 내용 미검증 HOLD, GA-006 길이 근거), 품질 우위는 Unknown 차원으로 판정 근거 미사용(GA-007)
-known_risks_or_blockers: 실물리 타 볼륨 실측 미검증(resolver 주입 대체), PDQ 채택 보류, RGA-002 rename PoC 간헐 실패(백신 간섭 — 전체 부하 시 재현·단독 통과), fpcalc 멀티트랙은 첫 트랙만(실측), Stage 4 미연결로 지문이 전체 대상 실행, Stage 9 프레임 매칭 O(N·M)(10만+ 보강 필요), 저해상도(160×90) 합성 VMAF 절대값은 모델 스케일 밖(실측 52~55 — 실물 해상도 캘리브레이션 필요), 품질 측정 구간 10s 상한(샘플링), Stage 9~11 threshold 24·dense probe 상수·Stage 13 완전 커버 상수(0.95+잔여 1.5s)·코퍼스 gradients 상수는 합성 실측 기준 실험 기본값, testsrc2 자기유사성 역방향 오탈 커버(실측 — Stage 13 REVIEW로 방어), 오디오 오프셋 검색 범위 64청크(~2분) 상한(CP-056), 스캔 비선형 잔여(파일당 고정 디스크 I/O — 1만→5만 24.3배, N4-02 병렬화 후속), 장시간 soak·다중 HDD·DB 장애 실측 미실측(next4 §10), TrackVerifier 증거 승격 결함 해소(AUDIT-004-D1)
-resume_from_exact_step: N4-02 착수 — Stage 3+2 결합으로 Stage 5/6 대상 구성, 완전 동일 그룹 대표 지문 공유, JobStore 멱등 키(버전·모달리티·알고리즘·파라미터), ResourceManager 실제 worker 연결(HDD당 읽기 1), 진행률(예약/완료/재사용/실패/취소). 상세 next4 §3 N4-02·CP-058
-next_task: N4-02 → N4-03(UniqueObserved) → N4-04~10 (next4 §4 순서)
+known_risks_or_blockers: 실물리 타 볼륨 실측 미검증(resolver 주입 대체), PDQ 채택 보류, RGA-002 rename PoC 간헐 실패(백신 간섭 — 전체 부하 시 재현·단독 통과), fpcalc 멀티트랙은 첫 트랙만(실측), Stage 4 미연결로 지문이 전체 대상 실행, Stage 9 프레임 매칭 O(N·M)(10만+ 보강 필요), 저해상도(160×90) 합성 VMAF 절대값은 모델 스케일 밖(실측 52~55 — 실물 해상도 캘리브레이션 필요), 품질 측정 구간 10s 상한(샘플링), Stage 9~11 threshold 24·dense probe 상수·Stage 13 완전 커버 상수(0.95+잔여 1.5s)·코퍼스 gradients 상수는 합성 실측 기준 실험 기본값, testsrc2 자기유사성 역방향 오탈 커버(실측 — Stage 13 REVIEW로 방어), 오디오 오프셋 검색 범위 64청크(~2분) 상한(CP-056), 스캔 잔여 비선형(파일당 고정 디스크 I/O — N4-02 병렬화 후속), Stage 4 스케줄러 순차 실행(per-disk 매핑 후속 N4-09), 장시간 soak·다중 HDD·DB 장애 실측 미실측(next4 §10), TrackVerifier 증거 승격 결함 해소(AUDIT-004-D1), Stage 4 미연결 한계 해소(N4-02)
+resume_from_exact_step: N4-03 재개 — 옵션 (a) Stage 9 확장(SpanAligner가 CROSS_INCONCLUSIVE 오디오 Uncertain 쌍도 비주얼 정렬·audio-unknown 표기) 구현 전 사용자 확인 → DiscrepancyVerifier 중간 삽입 관측 재검증 → Timeline UNIQUE 표기 → 회귀. 상세 CP-060
+next_task: N4-03 완료 → N4-04~10 (next4 §4 순서)
 ```
 
 ## Phase 0 진행 현황

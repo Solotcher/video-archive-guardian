@@ -112,6 +112,10 @@ public sealed class VisualFingerprinter
         System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes($"{Algorithm}:{fps}")))[..16];
 
+    /// <summary>N4-02 — 현재 파라미터(params_hash)로 완전 캐시가 존재하는지(구버전 캐시는 미해당).</summary>
+    public bool HasCachedFingerprints(string versionId, double framesPerSecond) =>
+        GetCached(versionId, ParamsHash(framesPerSecond)) is not null;
+
     private List<FrameHash>? GetCached(string versionId, string paramsHash)
     {
         var frames = new List<FrameHash>();

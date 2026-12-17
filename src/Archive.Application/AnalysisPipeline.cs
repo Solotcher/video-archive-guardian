@@ -65,35 +65,14 @@ public sealed class AnalysisPipeline
         if (mode != AnalysisMode.Quick)
         {
             var fingerprinter = new VisualFingerprinter(_db, worker);
-            foreach (var (vid, vpath) in CurrentTargets())
-            {
-                ct(cancellation);
-                try
-                {
-                    fingerprinter.Compute(vid, vpath, framesPerSecond: 1.0, cancellation);
-                }
-                catch (Exception ex) when (ex is IOException or InvalidOperationException
-                    or UnauthorizedAccessException or System.ComponentModel.Win32Exception or MediaToolException)
-                {
-                    failed++; // ffmpeg 부재(Win32Exception)·무효 영상 등 — 작업은 지속
-                }
-            }
-
-            // P1-013 — Stage 6(오디오 지문 생성): Balanced/Deep에서 시도. 파일 단위 실패는 집계하고 지속한다.
             var audioFingerprinter = new AudioFingerprinter(_db, worker, _fpcalcPath ?? FindFpcalc());
-            foreach (var (vid, vpath) in CurrentTargets())
-            {
-                ct(cancellation);
-                try
-                {
-                    audioFingerprinter.Compute(vid, vpath, lengthSeconds: 0, cancellation);
-                }
-                catch (Exception ex) when (ex is IOException or InvalidOperationException
-                    or UnauthorizedAccessException or System.ComponentModel.Win32Exception or MediaToolException)
-                {
-                    failed++; // fpcalc 부재(Win32Exception)·최소 분석 창 미달 등 — 작업은 지속
-                }
-            }
+
+            // next4 N4-02 — Stage 4(분류·예약): Stage 3 정확 중복 그룹의 대표 지문 공유 + JobStore 예약
+            // (멱등 키 = 버전·모달리티·알고리즘·파라미터·모드) + ResourceManager 동시 읽기 게이트.
+            // 실패는 FAILED로 남겨 재시도 대상 — 기존 per-file catch 지속 정책을 스케줄러가 대행한다.
+            var stage4 = new Stage4Scheduler(_db, fingerprinter, audioFingerprinter,
+                new JobStore(_db), new ResourceManager()).Run(mode, cancellation);
+            failed += stage4.Failed;
 
             // P1-013 — Stage 7(후보 검색): 영상 지문 LSH 후보 쌍 산출(조사 대상 — 판정은 Stage 8+).
             fingerprintCandidates = new FingerprintCandidateSearcher(_db).Search(cancellation);
@@ -110,6 +89,10 @@ public sealed class AnalysisPipeline
 
             // P1-013 — Stage 11(후보 경계 정밀 분석): 경계·내부 dense 재검증 통과분만 VERIFIED 승격(fail closed).
             verifiedPromotions = new BoundaryPrecisionAnalyzer(_db, worker).Analyze(cancellation).Promoted;
+
+            // next4 N4-03 — UniqueObserved: Stage 11 이후 bounded 불일치 검증 — 관측된 창만 기록,
+            // 혼합 결과·검증 실패는 Unknown 유지(fail closed).
+            var discrepancy = new DiscrepancyVerifier(_db, worker).Run(cancellation);
 
             // P1-013 — Stage 12(트랙·품질 비교): 트랙 구성 비교+Stage 8 오디오 근거 격상, 대리 품질 기록(판정은 Stage 13).
             trackConflicts = new TrackQualityComparer(_db).Compare(cancellation).Conflicts;
