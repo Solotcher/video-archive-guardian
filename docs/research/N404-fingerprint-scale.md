@@ -44,10 +44,11 @@
 - **LSH recall: 20.8%** — bands=8·width=8 이론(d=24: 1−(1−(1−24/64)^8)^8 ≈ 17~28%)과 일치.
   **누락 37.6만 쌍은 후보 미발견 → 해당 버전 Stage 8+ 미대상 → Unknown 유지**(next4 §94 안전장치
   작동 확인). 사전 삽입 Hamming 4 유사 쌍은 전부 검출(재현율 ~99.9% 구간).
-- **지연시간 p50/p95/p99**: 10만 프레임 전체 FindCandidates 쿼리 측정 코드 완성·실행 확인 —
-  상세 수치는 detailed 로거 실행으로 확보 가능(후속 보고 반영).
-- **증분 갱신**: 추가 500 version 후 재검색 — 전체 재구축(LoadCurrent+인덱스 재구축) 확인,
-  증분 최적화 부재를 실측으로 명시(후속 최적화 과제).
+- **지연시간 p50/p95/p99**(1만 지문, 쿼리 1만 건): **p50=15.8us, p95=66.8us, p99=86.6us,
+  max=20,903.7us** — 1만 건 중 99%가 87us 이내, max는 posting 포화 쿼리(hot key).
+  LSH 검색 총 1.4s(candidate 99,114쌍).
+- **증분 갱신**(500 version 추가 후 재검색): **1.5s**, candidate 154,010쌍 — 전체 재구축
+  (LoadCurrent+인덱스 재구축) 확인, 증분 최적화 부재를 실측으로 명시(후속 최적화 과제).
 - **하네스 정정 2건**: .NET Random 연속 NextInt64 32비트 조합의 비트 상관(샘플 XOR popcount=8,
   oracle 95.2% 왜곡) → SHA256(seed,version,frame) 파생으로 편향 제거; switch 식 파싱 이슈 → if/else.
 - **100만 지문 확장성**: LSH recall 한계가 threshold·밴드 구조에서 발생 — 1000만 확장은
