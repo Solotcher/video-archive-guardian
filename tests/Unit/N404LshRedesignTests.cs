@@ -245,6 +245,34 @@ public class N404LshRedesignTests
         }
     }
 
+    /// <summary>ADR (a) — top-K 상향치 스윕: (8,8) 제품 구성에서 top-K별 recall·후보쌍·쿼리 시간(1만 행, 잘림 없음 상한 42.8%).</summary>
+    [Fact]
+    public void top_K_스윕으로_recall과_후보쌍_상향치를_확정한다()
+    {
+        var hashes = SynthesizeHashes();
+        var oraclePairs = OraclePairs(hashes);
+        var index = new CandidateIndex(8, 8);
+        foreach (var (versionId, frames) in hashes)
+        {
+            for (var f = 0; f < frames.Count; f++)
+            {
+                index.AddFrame(versionId, f, frames[f]);
+            }
+        }
+
+        double prevRecall = -1;
+        foreach (var topK in new[] { 20, 50, 100, 200, 500, 1000 })
+        {
+            var r = RunPass(index, hashes, oraclePairs, null, topK, collectPairs: true);
+            _out.WriteLine($"top-K={topK}: recall={r.Recall:P1} 쿼리={r.QuerySec:F1}s 후보쌍={r.CandidatePairs:N0} " +
+                $"p50={r.P50:F1}us p95={r.P95:F1}us");
+            Assert.True(r.Recall >= prevRecall, $"top-K={topK}: recall {r.Recall:P1} < 이전 {prevRecall:P1} — 단조성 이상");
+            prevRecall = r.Recall;
+        }
+        // 상한 검증 — top-K 1000에서 잘림 없음(42.8%)에 근접
+        Assert.True(prevRecall >= 0.40, $"top-K=1000 recall {prevRecall:P1} — 잘림 없음 상한(42.8%) 접근 실패");
+    }
+
     /// <summary>이론 recall(다중 probe — 하이퍼지오메트릭 정확식): P(밴드 width비트 중 차이 ≤ p)를 전수 조합으로 계산.</summary>
     private static double MultiProbeTheoreticalRecall(int bands, int width, int d, int probeBits)
     {

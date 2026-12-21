@@ -20,12 +20,20 @@ public sealed class FingerprintCandidateSearcher
     private readonly Database _db;
     private readonly int _threshold;
     private readonly double _framesPerSecond;
+    private readonly int _candidateTopK;
 
-    public FingerprintCandidateSearcher(Database db, int threshold = 24, double framesPerSecond = 1.0)
+    /// <summary>
+    /// candidateTopK 기본값 100 — N4-04 후속 ADR (a)(2026-12-21 — docs/research/N404-lsh-redesign.md §4):
+    /// top-K=20이 recall의 지배 한계(잘림 없는 (8,8) recall 42.8% 대비 20.8%·모든 구성 잘림 시 ~21% 수렴)라
+    /// top-K=100으로 상한 도달(42.8%)·후보쌍 2배·쿼리 시간 변화 없음. 누락 쌍 Unknown 유지 안전장치는 불변 —
+    /// 판정은 Stage 8+ 정밀 검증(후보는 조사 대상).
+    /// </summary>
+    public FingerprintCandidateSearcher(Database db, int threshold = 24, double framesPerSecond = 1.0, int candidateTopK = 100)
     {
         _db = db;
         _threshold = threshold;
         _framesPerSecond = framesPerSecond;
+        _candidateTopK = candidateTopK;
     }
 
     /// <summary>마지막 Search의 단계별 경과 — 부하 실측(N4-04)용 관측. 동작에는 영향 없다.</summary>
@@ -62,7 +70,7 @@ public sealed class FingerprintCandidateSearcher
             {
                 if (!queryCache.TryGetValue(hash, out var result))
                 {
-                    result = index.FindCandidates(hash, _threshold);
+                    result = index.FindCandidates(hash, _threshold, _candidateTopK);
                     queryCache[hash] = result;
                 }
                 foreach (var hit in result.Hits)
