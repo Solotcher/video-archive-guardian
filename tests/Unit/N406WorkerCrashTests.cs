@@ -79,7 +79,7 @@ public class N406WorkerCrashTests
             lastErr = $"시도{attempt}: exit={code} {err.Trim()}";
             TryRemove(dir);
         }
-        Assert.True(false, $"[{tag}] worker가 {exitPhase}에 도달하지 못함 — {lastErr}");
+        Assert.Fail($"[{tag}] worker가 {exitPhase}에 도달하지 못함 — {lastErr}");
         return ("", lastErr);
     }
 

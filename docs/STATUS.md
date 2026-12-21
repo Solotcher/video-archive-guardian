@@ -8,11 +8,11 @@
 project_prd_version: 1.0
 phase: P1/next4 (4차 지시서 v4.0 — N4-00~02·04(멀티트랙+100만 실측)·07·08(수정·재검증 PASS)·09(smoke)·10 완료, N4-03 부분·중간 삽입 BLOCKED, N4-05/06 잔여)
 active_task: 커밋 승인 대기(로컬 2건 미푸시 + RGA-006분 미커밋) → 승인 후 LSH 재설계 실험(recall 유지형)
-state: §3·§4 완료(빌드 비교·oracle recall·지연·증분), **RGA-006 구현 — worker exit=1 근본 원인 특정 완료(테스트 하네스 경로 결함 — 제품 코드 무변경)·5경계 GREEN** — 커밋 승인 대기
+state: **LSH 재설계 실험 완료 — recall·시간 양축 실측·제품 코드 무변경(실험 전용 코드만) — 핵심 발견: top-K=20이 recall의 지배 한계(모든 구성 잘림 시 ~21% 수렴)·(16,4) 잘림 없음 recall 99.6%(쿼리 9~11배·10만 행부터 cap 포화)·멀티프로브 불리 — ADR 후보 권안 2건** — 커밋 승인 대기
 branch: main
 base_commit: 64bbe9e (TASK-000 초기 커밋)
-checkpoint_commit: CP-064 + RGA-006 GREEN(미커밋 — 커밋 승인 대기)
-changed_files(RGA-006분, 미커밋): tools/Rga006Worker/(신규 — 격리 worker 하네스), tests/Unit/N406WorkerCrashTests.cs(신규 — 하네스 3결함 수정 후 5경계 GREEN), src/Archive.Application/SafeExecutor.cs(OnPhaseReachedForTest 훅 — 동작 불변), src/Archive.Application/Archive.Application.csproj(InternalsVisibleTo Rga006Worker), docs/STATUS.md
+checkpoint_commit: 6afbe5f + LSH 실험분 미커밋(N404LshRedesignTests.cs·N404-lsh-redesign.md·N406 경고 정정) — 커밋 승인 대기
+changed_files(LSH 실험분, 미커밋): tests/Unit/N404LshRedesignTests.cs(신규 — 실험 전용·Load 분리·MultiProbeIndex 포함·제품 코드 무변경), docs/research/N404-lsh-redesign.md(신규 — 설계·계획·실측·판정·ADR 후보), tests/Unit/N406WorkerCrashTests.cs(xUnit2020 정정), docs/STATUS.md
 last_completed_task: RGA-002 — 근본 원인 FILE_RENAME_INFO.FileName NUL 종결 누락(MSDN FileName="NUL-terminated" 근거·최소 재현으로 제품 코드 문제 확정 — OS 문제 아님, 백신 가설 폐기). 수정(NUL 종결 2바이트 추가·bool MarshalAs 명시) 후 20회·100회(한글·영문·특수문자·180자·.MKV)·1,000회 실측 결함 0건 — 이름 정확·신원 보존·SHA-256 불변·원본 부재/목적지 존재. 이전: 로컬 커밋 3건 승인(3602c8a N4-07·56eac10 N4-04·50d2428 N4-08)
 changed_files(RGA-002 수정분)는 커밋 cad9d30에 포함됨. contracts_or_ADR_changes: DB 스키마 v2 유지. 신규 의존성 없음
 commands_run_and_exit_codes:
@@ -20,12 +20,12 @@ commands_run_and_exit_codes:
   - dotnet test N406WorkerCrashTests 단독 → **5/5, exit 0(2회 연속)**
   - worker exit=1 원인 실측: stderr가 .NET 런타임 시작 오류("지원하지 않는 형식이거나 파일을 찾을 수 없어...") — 테스트 WorkerDll 경로 계산(".. "4개→tests/tools/ 부재, 5단계 필요) 결함 확정. 잔존 scratch + sqlite3로 operations·paths 조회 — 도달 회차 잔존 6건(RENAMED×2·COMMITTED×4)으로 worker는 실제 5경계 도달 중이었음. 하네스 3결함(--root 중첩 dir/src/src·격이 대상 사전순 역전·dest "dup" 매칭+COMMITTED 판정 부재 기대) 정정 — 제품 코드·worker 무변경
   - git commit/push → 로컬 2건 미푸시(8d5c576·d74aae2), RGA-006분 미커밋 — **커밋·푸시 승인 대기**
-tests_passed / failed / not_run: 전체 411/412(0 실패·1 skip)·N406 5/5·RGA002 7/7·N407 8/8·검색 회귀 15/15·N404 Load 4케이스 / 0 / 1000만 지문·RGA-007(타 볼륨 경로 대기) BLOCKED
+tests_passed / failed / not_run: 전체 411/412(0 실패·1 skip)·N406 5/5·N404LshRedesign 실험 3/3(스윕·10만 확장·멀티프로브 — Load 분리)·RGA002 7/7·N407 8/8·검색 회귀 15/15·N404 Load 4케이스 / 0 / 1000만 지문·RGA-007(타 볼륨 경로 대기) BLOCKED
 fixture_and_dependency_versions: .NET 10, xUnit, Microsoft.Data.Sqlite, fpcalc 1.6.2(동봉), ffmpeg 9.0.1 gyan full(libvmaf v0.6.1 — 결함 실측·대조 실험 예정) - repo 고정
 safety_invariants_verified: P1-000 파일 변경 잠금 유지(Stage 13 읽기 전용 dry-run), INV-01~07 유지, 품질 우위는 Unknown 차원으로 판정 근거 미사용(GA-007), 실제 방송 원본 미접근(합성 코퍼스·scratch만), rename 실패 시 원본 잔존·재시도/백신 비활성화/조건 완화 미사용
-known_risks_or_blockers: libvmaf v0.6.1 모델 한계(블러·업스케일 쌍 100 포화 — **빌드 무관 확정**: BtbN 비교 소수점 일치) → VmafIsDefect fail closed 유지, **빌드 교체로 해결 불가 — 상류(libvmaf) 대응 여부 별도**, VMAF 절대 임계 금지 확정(진짜 1440p도 40.86), VFR fps 정규화 시간축 어긋남, 지문 LSH recall 20.8%(bands 8·width 8 이론 17~28% 일치 — 누락 쌍 Unknown 유지가 안전장치), 지문 검색 비선형(100만 145.6s — width·bands 재설계는 ADR 후속), 증분 갱신 최적화 부재(전체 재구축 1.5s/1만+5천 지문 — 후속 과제), 1000만 지문은 중간 규모·자원 예산 검증 후, **RGA-006 5경계 GREEN — 커밋 승인 대기**, RGA-007 타 볼륨 경로 사용자 지정 대기, N4-03 중간 삽입 BLOCKED(Stage 8/9 설계 변경 사용자 결정 대기 — CP-060), PDQ 채택 보류, fpcalc 멀티트랙 첫 트랙만, 오디오 오프셋 64청크 상한(CP-056), Stage 4 스케줄러 순차(N4-09 후속), 장시간 Soak은 실행 승인 대기
-resume_from_exact_step: RGA-006 완료 직전 — 커밋 승인 대기(RGA-006분: tools/Rga006Worker·tests/Unit/N406WorkerCrashTests.cs·SafeExecutor 훅·csproj — 전체 회귀 411/412·N406 5/5). 승인 후 커밋(푸시는 별도 승인) → RGA-006 완료 → LSH 재설계 실험(recall 유지형) → N4-03 결정(옵션 (a)) → N4-05/06 → N4-09 Soak(승인) → N4-10 통합
-next_task: 커밋 승인(사용자) → LSH 재설계 실험 → N4-03 결정 대기 항목 → N4-10 통합
+known_risks_or_blockers: libvmaf v0.6.1 모델 한계(블러·업스케일 쌍 100 포화 — **빌드 무관 확정**: BtbN 비교 소수점 일치) → VmafIsDefect fail closed 유지, **빌드 교체로 해결 불가 — 상류(libvmaf) 대응 여부 별도**, VMAF 절대 임계 금지 확정(진짜 1440p도 40.86), VFR fps 정규화 시간축 어긋남, **지문 LSH — 재설계 실험 실측 확정(2026-12-21): recall 20.8%의 실체는 top-K=20 잘림(모든 구성 수렴) — 잘림 없으면 (8,8) 42.8%·(16,4) 99.6%(쿼리 9~11배·후보쌍 2.3배·10만 행부터 posting cap 4096 포화 — 채택 시 cap 조정 필수)·멀티프로브 불리(26.3%·0.3s) — ADR 판단 대기(top-K 상향 vs (16,4) 구조 변경), 누락 쌍 Unknown 유지가 안전장치**, 지문 검색 비선형(100만 145.6s — ADR 후속), 증분 갱신 최적화 부재(전체 재구축 1.5s/1만+5천 지문 — 후속 과제), 1000만 지문은 중간 규모·자원 예산 검증 후, **푸시 승인 대기(로컬 3건 8d5c576·d74aae2·6afbe5f + LSH 실험분)**, RGA-007 타 볼륨 경로 사용자 지정 대기, N4-03 중간 삽입 BLOCKED(Stage 8/9 설계 변경 사용자 결정 대기 — CP-060), PDQ 채택 보류, fpcalc 멀티트랙 첫 트랙만, 오디오 오프셋 64청크 상한(CP-056), Stage 4 스케줄러 순차(N4-09 후속), 장시간 Soak은 실행 승인 대기
+resume_from_exact_step: LSH 실험 완료 — 커밋 승인 대기(실험분: N404LshRedesignTests·N404-lsh-redesign.md·N406 경고 정정). 승인 후 커밋(푸시 별도) → **사용자 ADR 판단(top-K 상향((8,8) 유지·recall 상한 42.8%) vs (16,4) 구조 변경(recall 99.6%·쿼리 9~11배·cap 조정 필수) — 상세는 docs/research/N404-lsh-redesign.md §4)** → 이후 N4-03 결정(옵션 (a)) → N4-05/06 → N4-09 Soak(승인) → N4-10 통합
+next_task: 커밋 승인(사용자) → LSH ADR 판단(사용자) → N4-03 결정 대기 항목 → N4-10 통합
 
 ## Phase 0 진행 현황
 
