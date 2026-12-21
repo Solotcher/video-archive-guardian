@@ -39,6 +39,12 @@ public sealed class SafeExecutor
         _destGate = new DestinationGate(db, freeSpaceResolver);
     }
 
+    /// <summary>
+    /// RGA-006 장애 주입용 관측 훅(테스트 전용 — 동작 불변, null이면 무동작). 각 phase 경계 도달 시 호출.
+    /// 기존 OnSourceOpenedForTest 훅과 동일한 테스트 하네스 관행. 환경변수·CLI로는 접근 불가.
+    /// </summary>
+    public Action<string, string>? OnPhaseReachedForTest { get; set; }
+
     public QuarantineOutcome ExecuteQuarantine(string planId, string versionId, string quarantineRoot, CancellationToken ct = default)
     {
         FileMutationGate.RequireAllowed(nameof(ExecuteQuarantine)); // P1-000 — 읽기 전용 잠금
@@ -173,13 +179,16 @@ public sealed class SafeExecutor
                 throw new InvalidDataException("source 경로가 검증한 파일 객체와 다릅니다 - 경로 교체 감지(RGA-002)");
             }
             SetPhase(opId, "VERIFIED_SOURCE_KEEPERS");
+            OnPhaseReachedForTest?.Invoke(opId, "VERIFIED_SOURCE_KEEPERS");
 
             // ---- RENAME_INTENT → RENAMED (no replace, same volume — 잠금 핸들 유지) ----
             SetPhase(opId, "RENAME_INTENT");
+            OnPhaseReachedForTest?.Invoke(opId, "RENAME_INTENT");
             // GA-004 — 게이트 통과 이후 목적지가 junction 등으로 교체되었을 수 있다: rename 직전 재검증
             _destGate.RequireDestOutsideScanRoots(Path.GetDirectoryName(destPath)!);
             File.Move(sourcePath, destPath, overwrite: false);
             SetPhase(opId, "RENAMED");
+            OnPhaseReachedForTest?.Invoke(opId, "RENAMED");
 
             // ---- VERIFIED_DEST — 잠금 핸들 재해시 + dest 경로 신원·해시 이중 검증(GA-002) ----
             ct.ThrowIfCancellationRequested();
@@ -196,9 +205,11 @@ public sealed class SafeExecutor
                 throw new InvalidDataException("dest 경로가 다른 파일 객체를 가리킵니다 — 경로 교체 감지(GA-002)");
             }
             SetPhase(opId, "VERIFIED_DEST");
+            OnPhaseReachedForTest?.Invoke(opId, "VERIFIED_DEST");
 
             // ---- COMMITTED ----
             SetPhase(opId, "COMMITTED");
+            OnPhaseReachedForTest?.Invoke(opId, "COMMITTED");
             SetQuarantineState(quarantineId, "COMMITTED");
             return ("COMMITTED", true, null);
         }

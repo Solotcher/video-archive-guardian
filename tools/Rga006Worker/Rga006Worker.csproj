@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- N4-08 후속(사용자 지시 §5) — RGA-006 장애 주입용 격리 worker(테스트 하네스).
+       본 프로세스가 격리 작업을 수행하고 목표 phase 도달 시 즉시 종료(코드 42)한다 —
+       프로세스 사망 시 열린 핸들 소멸·미커밋 트랜잭션 폐기를 재현한다. 제품 코드 아님. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Archive.Application\Archive.Application.csproj" />
+    <ProjectReference Include="..\..\src\Archive.Desktop\Archive.Desktop.csproj" />
+    <ProjectReference Include="..\..\src\Archive.Storage\Archive.Storage.csproj" />
+  </ItemGroup>
+</Project>
