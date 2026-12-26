@@ -29,7 +29,8 @@ public sealed class AnalysisPipeline
     public AnalysisReport Analyze(IReadOnlyList<string> roots, AnalysisMode mode = AnalysisMode.Quick, CancellationToken cancellation = default)
     {
         var scanner = new Scanner(_db);
-        int files = 0, failed = 0, fingerprintCandidates = 0, crossConflicts = 0, verifiedPromotions = 0, trackConflicts = 0, measuredPairs = 0;
+        int files = 0, failed = 0, verifiedPromotions = 0, trackConflicts = 0, measuredPairs = 0;
+        long fingerprintCandidates = 0, crossConflicts = 0;
         var partialRecommendations = new List<RetentionRecommendation>();
         foreach (var root in roots)
         {
@@ -248,8 +249,8 @@ public sealed record AnalysisReport(
     IReadOnlyList<RetentionRecommendation> Retentions,
     int Unresolved,
     int Failed,
-    int FingerprintCandidates,
-    int CrossConflicts,
+    long FingerprintCandidates,
+    long CrossConflicts,
     int VerifiedPromotions,
     int TrackConflicts,
     int MeasuredPairs,

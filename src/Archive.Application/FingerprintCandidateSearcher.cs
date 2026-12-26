@@ -39,6 +39,71 @@ public sealed class FingerprintCandidateSearcher
     /// <summary>마지막 Search의 단계별 경과 — 부하 실측(N4-04)용 관측. 동작에는 영향 없다.</summary>
     public SearchStageTimings? LastStageTimings { get; private set; }
 
+    internal (long Overflow, long Truncated) DiskWarnings { get; private set; }
+
+    /// <summary>실험용 B 경로. 제품 Search의 기본 설정과 독립적으로 전체 버전을 조회한다.</summary>
+    internal long SearchDisk(int bufferSize = 8192, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        DiskWarnings = default;
+        using var pairs = new DiskCandidatePairs(_db.Connection.DataSource, bufferSize);
+        var frames = LoadCurrentFrameHashes();
+        var ids = frames.Keys.Order(StringComparer.Ordinal).ToArray();
+        var index = new CandidateIndex(16, 4, 65536);
+        var sources = new Dictionary<ulong, List<int>>();
+        for (int i = 0; i < ids.Length; i++)
+        {
+            foreach (var (frame, hash) in frames[ids[i]])
+            {
+                ct.ThrowIfCancellationRequested();
+                index.AddFrame(ids[i], frame, hash);
+                if (!sources.TryGetValue(hash, out var owners)) sources[hash] = owners = [];
+                if (owners.Count == 0 || owners[^1] != i) owners.Add(i);
+            }
+        }
+        CollectDisk(index, ids, sources, pairs, ct);
+        SaveDisk(ids, pairs, ct);
+        return pairs.Count;
+    }
+
+    internal void CollectDisk(CandidateIndex index, string[] ids, Dictionary<ulong, List<int>> sources,
+        DiskCandidatePairs pairs, CancellationToken ct)
+    {
+        var numbers = ids.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i, StringComparer.Ordinal);
+        long overflow = 0, truncated = 0;
+        foreach (var (hash, owners) in sources)
+        {
+            ct.ThrowIfCancellationRequested();
+            var result = index.FindCandidates(hash, _threshold, ids.Length);
+            if (result.OverflowSeen) overflow++;
+            if (result.TopKTruncated) truncated++;
+            foreach (var hit in result.Hits)
+            {
+                var target = numbers[hit.VersionId];
+                foreach (var owner in owners) pairs.Add(owner, target, hit.MinHamming, ct);
+            }
+        }
+        pairs.Complete(ct);
+        DiskWarnings = (overflow, truncated);
+    }
+
+    internal void SaveDisk(string[] ids, DiskCandidatePairs pairs, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (pairs.Count > int.MaxValue) throw new OverflowException("기존 후보 보고 범위를 초과했습니다.");
+        using var tx = _db.Connection.BeginTransaction();
+        using var check = _db.Connection.CreateCommand();
+        using var insert = _db.Connection.CreateCommand();
+        long saved = 0;
+        foreach (var (a, b, distance) in pairs.Read(ct))
+        {
+            if (saved++ % 8192 == 0) DiskCandidatePairs.CheckSpace(_db.Connection.DataSource);
+            UpsertEdge(ids[a], ids[b], distance, tx, check, insert);
+        }
+        ct.ThrowIfCancellationRequested();
+        tx.Commit();
+    }
+
     /// <summary>후보 쌍을 산출해 저장하고, 이번 실행에서 발견한 고유 쌍 수를 반환한다.</summary>
     public int Search(CancellationToken ct = default)
     {

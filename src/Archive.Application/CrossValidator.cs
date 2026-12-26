@@ -147,10 +147,11 @@ public sealed class CrossValidationRunner
     }
 
     /// <summary>검증 실행 — (verified, conflicts, inconclusive) 이번 실행 갱신 수.</summary>
-    public (int Verified, int Conflicts, int Inconclusive) Validate(CancellationToken ct = default)
+    public (long Verified, long Conflicts, long Inconclusive) Validate(CancellationToken ct = default)
     {
-        int verified = 0, conflicts = 0, inconclusive = 0;
-        foreach (var (edgeId, a, b) in CandidatePairs())
+        long verified = 0, conflicts = 0, inconclusive = 0;
+        ct.ThrowIfCancellationRequested();
+        foreach (var (edgeId, a, b) in CandidatePairs(_db, ct))
         {
             ct.ThrowIfCancellationRequested();
             var comparison = ComparePair(a, b);
@@ -212,24 +213,41 @@ public sealed class CrossValidationRunner
     }
 
     /// <summary>현재 버전 간 FINGERPRINT_CANDIDATE 쌍만 대상(INV-05 — 과거 버전 제외).</summary>
-    private List<(long EdgeId, string A, string B)> CandidatePairs()
+    internal static IEnumerable<(long EdgeId, string A, string B)> CandidatePairs(Database db, CancellationToken ct = default)
     {
-        var pairs = new List<(long, string, string)>();
-        using var cmd = _db.Connection.CreateCommand();
+        const int size = 512;
+        using var cmd = db.Connection.CreateCommand();
+        cmd.CommandText = "SELECT MAX(edge_id) FROM candidate_edges";
+        if (cmd.ExecuteScalar() is not long last) yield break;
+        // 두 IN 조건이 쌍 인덱스에서 버전 수의 제곱만큼 탐색되는 것을 피한다.
+        var current = new HashSet<string>(StringComparer.Ordinal);
+        cmd.CommandText = "SELECT current_version FROM files WHERE current_version IS NOT NULL";
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                current.Add(r.GetString(0));
+            }
         cmd.CommandText = """
-            SELECT e.edge_id, e.version_a, e.version_b
-            FROM candidate_edges e
-            JOIN files fa ON fa.current_version = e.version_a
-            JOIN files fb ON fb.current_version = e.version_b
-            WHERE e.state = 'FINGERPRINT_CANDIDATE'
-            ORDER BY e.edge_id;
+            SELECT edge_id, version_a, version_b FROM candidate_edges
+            WHERE edge_id BETWEEN $start AND $last AND state='FINGERPRINT_CANDIDATE'
+            ORDER BY edge_id LIMIT $size;
             """;
-        using var r = cmd.ExecuteReader();
-        while (r.Read())
+        cmd.Parameters.AddWithValue("$last", last);
+        cmd.Parameters.AddWithValue("$size", size);
+        var start = cmd.Parameters.AddWithValue("$start", long.MinValue);
+        var page = new List<(long Id, string A, string B)>(size);
+        while (true)
         {
-            pairs.Add((r.GetInt64(0), r.GetString(1), r.GetString(2)));
+            ct.ThrowIfCancellationRequested();
+            page.Clear();
+            using (var r = cmd.ExecuteReader())
+                while (r.Read()) page.Add((r.GetInt64(0), r.GetString(1), r.GetString(2)));
+            foreach (var pair in page)
+                if (current.Contains(pair.A) && current.Contains(pair.B)) yield return pair;
+            if (page.Count < size || page[^1].Id == last) yield break;
+            start.Value = page[^1].Id + 1;
         }
-        return pairs;
     }
 
     private bool UpdateEdgeState(long edgeId, string state)

@@ -27,7 +27,7 @@ public class N404LshRedesignTests
 
     public N404LshRedesignTests(ITestOutputHelper output) => _out = output;
 
-    /// <summary>합성 지문 — SHA256(42, v, f) 파생(N404LatencyAndRecallTests 동일 — 재현 가능) + 유사 쌍 5개(상위·하위 4비트 XOR — Hamming 4).</summary>
+    /// <summary>기존 실험과 같은 SHA256(42, v, f) 지문과 두 구간에서 각각 4비트를 뒤집은 유사 쌍 5개.</summary>
     private static Dictionary<string, List<ulong>> SynthesizeHashes()
     {
         var hashes = new Dictionary<string, List<ulong>>();
@@ -47,7 +47,7 @@ public class N404LshRedesignTests
         {
             var a = $"v-{s * 7:D5}";
             var b = $"v-{s * 7 + 1:D5}";
-            hashes[b] = hashes[a].Select(h => h ^ 0x0F0000000000000FUL).ToList(); // Hamming 4
+            hashes[b] = hashes[a].Select(h => h ^ 0x0F0000000000000FUL).ToList(); // Hamming 8
         }
         return hashes;
     }
@@ -85,7 +85,7 @@ public class N404LshRedesignTests
     /// <summary>패스 측정 결과 — 1개 패스(쿼리 전체)의 쌍 수집·시간·지연 분포.</summary>
     private record PassResult(
         double Recall, double QuerySec, double P50, double P95, double P99,
-        int CandidatePairs, double OverflowQueryRatio, int SimilarDetected);
+        int CandidatePairs, double OverflowQueryRatio, int SimilarDetected, int Truncated);
 
     /// <summary>1개 패스 실행 — 쿼리 전 프레임 실행, topK에 따라 제품 동작(20) 또는 잘림 없음. 쌍 수집 여부 선택(10만 행 시간 측정은 수집 생략).</summary>
     private PassResult RunPass(
@@ -97,6 +97,7 @@ public class N404LshRedesignTests
         var lshPairs = new HashSet<(string, string)>();
         var latencies = new List<double>();
         var overflowQueries = 0;
+        var truncated = 0;
         var sw = Stopwatch.StartNew();
         foreach (var (versionId, frames) in hashes)
         {
@@ -106,6 +107,8 @@ public class N404LshRedesignTests
                 var result = index.FindCandidates(frames[f], Threshold, topK);
                 q.Stop();
                 latencies.Add(q.Elapsed.TotalMicroseconds);
+                if (result.TopKTruncated)
+                    truncated++;
                 if (result.OverflowSeen)
                 {
                     overflowQueries++;
@@ -141,13 +144,13 @@ public class N404LshRedesignTests
         latencies.Sort();
         double P(double p) => latencies[Math.Min(latencies.Count - 1, (int)(latencies.Count * p))];
         return new PassResult(recall, sw.Elapsed.TotalSeconds, P(0.5), P(0.95), P(0.99),
-            lshPairs.Count, (double)overflowQueries / latencies.Count, similarDetected);
+            lshPairs.Count, (double)overflowQueries / latencies.Count, similarDetected, truncated);
     }
 
     private static string Row(string tag, int bands, int width, PassResult r) =>
         $"({bands},{width}) {tag}: recall={(r.Recall < 0 ? "미측정" : r.Recall.ToString("P1"))} 쿼리={r.QuerySec:F1}s " +
         $"p50={r.P50:F1}us p95={r.P95:F1}us p99={r.P99:F1}us 후보쌍={r.CandidatePairs:N0} " +
-        $"Overflow쿼리={r.OverflowQueryRatio:P1} Hamming4쌍검출={r.SimilarDetected}/5";
+        $"Overflow쿼리={r.OverflowQueryRatio:P1} Hamming8쌍검출={r.SimilarDetected}/5";
 
     /// <summary>축 A(recall 향상 — bands↑) + 축 B baseline(recall 붕괴 — width↑) — 1만 행 정밀 실측, 두 패스.</summary>
     [Fact]
@@ -155,7 +158,7 @@ public class N404LshRedesignTests
     {
         var hashes = SynthesizeHashes();
         var oraclePairs = OraclePairs(hashes);
-        // 유사 쌍 5개 — SynthesizeHashes의 Hamming 4 사본(v-00000~v-00001 등)
+        // 유사 쌍 5개 — SynthesizeHashes의 Hamming 8 사본(v-00000~v-00001 등)
         var similarPairs = new List<(string, string)>
         {
             ("v-00000", "v-00001"), ("v-00007", "v-00008"), ("v-00014", "v-00015"),
@@ -195,7 +198,7 @@ public class N404LshRedesignTests
             var r = results.First(x => x.Bands == bands && x.Width == width).Unlimited;
             Assert.True(r.Recall < 0.05, $"({bands},{width}) recall {r.Recall:P1} — baseline 붕괴 예상과 불일치");
         }
-        // 정상성 — Hamming 4 유사 쌍: 차이 비트가 소수 밴드에 몰려도 나머지 밴드가 일치 — 검출 유지
+        // 정상성 — Hamming 8 유사 쌍: 차이 비트가 소수 밴드에 몰려도 나머지 밴드가 일치 — 검출 유지
         // (2,32)는 32비트 밴드 2개 모두에 차이 비트 포함(하위 4비트=밴드0, 상위 4비트=밴드1) — 미검출이 이론 정상
         foreach (var (bands, width) in new[] { (8, 8), (16, 4), (32, 2), (4, 16) })
         {
@@ -245,6 +248,46 @@ public class N404LshRedesignTests
         }
     }
 
+    [Fact]
+    public void B안_K제한별_재현율과_후보량을_동일_입력에서_비교한다()
+    {
+        var hashes = SynthesizeHashes();
+        var oracle = OraclePairs(hashes);
+        Assert.Equal(475_459, oracle.Count);
+        var similar = Enumerable.Range(0, 5).Select(i => ($"v-{i * 7:D5}", $"v-{i * 7 + 1:D5}")).ToList();
+        var a = MeasureLimits(new CandidateIndex(8, 8, 4096), hashes, oracle, similar, [100, Versions]);
+        var b = MeasureLimits(new CandidateIndex(16, 4, 65536), hashes, oracle, similar, [100, 200, 300, Versions]);
+        Assert.Equal(203_530, a[^1].CandidatePairs);
+        Assert.Equal(473_539, b[^1].CandidatePairs);
+        Assert.Equal(b[^1].CandidatePairs, b[2].CandidatePairs);
+        Assert.Equal(345_116, b[0].CandidatePairs);
+        Assert.True(b[0].Truncated > 0, "B안 K=100에서 잘림 관측 필요");
+    }
+
+    private List<PassResult> MeasureLimits(CandidateIndex index, Dictionary<string, List<ulong>> hashes,
+        List<(string, string)> oracle, List<(string, string)> similar, int[] limits)
+    {
+        foreach (var (id, frames) in hashes)
+            for (var f = 0; f < frames.Count; f++)
+                index.AddFrame(id, f, frames[f]);
+
+        var results = new List<PassResult>();
+        foreach (var k in limits)
+        {
+            var r = RunPass(index, hashes, oracle, similar, k, collectPairs: true);
+            _out.WriteLine($"bands={index.Bands} K={k} pairs={r.CandidatePairs} recall={r.Recall:P3} " +
+                $"truncated={r.Truncated} query={r.QuerySec:F3}s us={r.P50:F1}/{r.P95:F1}/{r.P99:F1}");
+            Assert.Equal(5, r.SimilarDetected);
+            Assert.Equal(0, r.OverflowQueryRatio);
+            Assert.Equal(r.CandidatePairs, (int)Math.Round(r.Recall * oracle.Count));
+            if (results.Count > 0)
+                Assert.True(r.CandidatePairs >= results[^1].CandidatePairs && r.Truncated <= results[^1].Truncated);
+            results.Add(r);
+        }
+        Assert.Equal(0, results[^1].Truncated);
+        return results;
+    }
+
     /// <summary>ADR (a) — top-K 상향치 스윕: (8,8) 제품 구성에서 top-K별 recall·후보쌍·쿼리 시간(1만 행, 잘림 없음 상한 42.8%).</summary>
     [Fact]
     public void top_K_스윕으로_recall과_후보쌍_상향치를_확정한다()
@@ -271,6 +314,73 @@ public class N404LshRedesignTests
         }
         // 상한 검증 — top-K 1000에서 잘림 없음(42.8%)에 근접
         Assert.True(prevRecall >= 0.40, $"top-K=1000 recall {prevRecall:P1} — 잘림 없음 상한(42.8%) 접근 실패");
+    }
+
+    /// <summary>ADR (b) 자원 검증 — 100만 행(10만 version×10프레임)에서 (16,4)+cap 65536의 쿼리 시간·RAM·Overflow 실측.
+    /// recall·쌍 수집 없음(oracle 불가·후보 쌍 폭발) — 외삽(예상 ~78분·스캔 (8,8)의 32배)을 실측으로 검증.
+    /// 예상 외 시간 초과 대비 진행 로그 즉시 파일 기록(N404 하네스 관행).</summary>
+    [Fact]
+    public void 규모_100만에서_16_4_cap65536의_자원_예산을_측정한다()
+    {
+        var versions = 100_000;
+        var hashes = new Dictionary<string, List<ulong>>();
+        for (var v = 0; v < versions; v++)
+        {
+            var versionId = $"v-{v:D6}";
+            var frames = new List<ulong>();
+            for (var f = 0; f < FramesPerVersion; f++)
+            {
+                var seedBytes = BitConverter.GetBytes(42)
+                    .Concat(BitConverter.GetBytes(v)).Concat(BitConverter.GetBytes(f + 9000)).ToArray();
+                frames.Add(BitConverter.ToUInt64(SHA256.HashData(seedBytes), 0));
+            }
+            hashes[versionId] = frames;
+        }
+        var index = new CandidateIndex(16, 4, maxPostingsPerBand: 65_536); // cap 조정 — 100만 행 버킷당 평균 62,500
+        var swBuild = Stopwatch.StartNew();
+        foreach (var (versionId, frames) in hashes)
+        {
+            for (var f = 0; f < frames.Count; f++)
+            {
+                index.AddFrame(versionId, f, frames[f]);
+            }
+        }
+        swBuild.Stop();
+        var ramBuild = Process.GetCurrentProcess().WorkingSet64 / (1024.0 * 1024.0);
+
+        var logPath = Path.Combine(Path.GetTempPath(), "vag-n404fp", "lsh-164-1m.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+        File.WriteAllText(logPath, $"구축 완료 {swBuild.Elapsed.TotalSeconds:F1}s RAM={ramBuild:F0}MB posting={index.PostingCount:N0}\n");
+
+        var overflowQueries = 0;
+        var latencies = new List<double>();
+        var unlimitedTopK = versions * FramesPerVersion;
+        var swQuery = Stopwatch.StartNew();
+        foreach (var (versionId, frames) in hashes)
+        {
+            for (var f = 0; f < frames.Count; f++)
+            {
+                var q = Stopwatch.StartNew();
+                var result = index.FindCandidates(frames[f], Threshold, unlimitedTopK);
+                q.Stop();
+                latencies.Add(q.Elapsed.TotalMicroseconds);
+                if (result.OverflowSeen)
+                {
+                    overflowQueries++;
+                }
+            }
+            if (versionId.EndsWith("00000", StringComparison.Ordinal))
+            {
+                File.AppendAllText(logPath, $"진행 {versionId} 경과={swQuery.Elapsed.TotalSeconds:F0}s\n");
+            }
+        }
+        swQuery.Stop();
+        latencies.Sort();
+        double P(double p) => latencies[Math.Min(latencies.Count - 1, (int)(latencies.Count * p))];
+        var ramPeak = Process.GetCurrentProcess().WorkingSet64 / (1024.0 * 1024.0);
+        _out.WriteLine($"100만행 (16,4)+cap65536: 구축={swBuild.Elapsed.TotalSeconds:F1}s 쿼리={swQuery.Elapsed.TotalSeconds:F1}s " +
+            $"p50={P(0.5):F1}us p95={P(0.95):F1}us p99={P(0.99):F1}us RAM구축후={ramBuild:F0}MB RAM피크={ramPeak:F0}MB " +
+            $"Overflow쿼리={(double)overflowQueries / latencies.Count:P1} posting={index.PostingCount:N0}");
     }
 
     /// <summary>이론 recall(다중 probe — 하이퍼지오메트릭 정확식): P(밴드 width비트 중 차이 ≤ p)를 전수 조합으로 계산.</summary>
@@ -349,12 +459,12 @@ public class N404LshRedesignTests
             var recall = (double)detected / oraclePairs.Count;
             var similar = similarPairs.Count(p => lshPairs.Contains(NormPair(p.A, p.B)));
             var theoretical = MultiProbeTheoreticalRecall(4, 16, Threshold, probeWidth);
-            multiResults.Add((probeWidth, new PassResult(recall, sw.Elapsed.TotalSeconds, -1, -1, -1, lshPairs.Count, -1, similar), comparisons, theoretical));
+            multiResults.Add((probeWidth, new PassResult(recall, sw.Elapsed.TotalSeconds, -1, -1, -1, lshPairs.Count, -1, similar, -1), comparisons, theoretical));
             _out.WriteLine($"multi-probe (4,16) p={probeWidth}: 이론={theoretical:P2} recall={recall:P2} " +
-                $"쿼리={sw.Elapsed.TotalSeconds:F1}s Hamming비교={comparisons:N0} 후보쌍={lshPairs.Count:N0} Hamming4쌍검출={similar}/5");
+                $"쿼리={sw.Elapsed.TotalSeconds:F1}s Hamming비교={comparisons:N0} 후보쌍={lshPairs.Count:N0} Hamming8쌍검출={similar}/5");
         }
 
-        // 정상성 — recall ≥ 이론×0.8(하이퍼지오메트릭 정확식), probe 회복 > 단독, Hamming 4 쌍 전부 검출
+        // 정상성 — recall ≥ 이론×0.8(하이퍼지오메트릭 정확식), probe 회복 > 단독, Hamming 8 쌍 전부 검출
         foreach (var (probeWidth, pass, _, theoretical) in multiResults)
         {
             Assert.True(pass.Recall >= theoretical * 0.8,

@@ -133,12 +133,11 @@ public sealed class CandidateIndex
         var ordered = best
             .OrderBy(kv => kv.Value.MinHamming)
             .ThenByDescending(kv => kv.Value.Frames.Count) // 동률 시 히트 수 우선 — 시간적 연속성 재료
-            .ThenBy(kv => kv.Key, StringComparer.Ordinal)
-            .ToList();
+            .ThenBy(kv => kv.Key, StringComparer.Ordinal);
 
         return new CandidateQueryResult(
             ordered.Take(limit).Select(kv => new CandidateHit(kv.Key, kv.Value.MinHamming, kv.Value.Frame, kv.Value.Overflow, kv.Value.Frames.Count)).ToList(),
-            TopKTruncated: ordered.Count > limit,
+            TopKTruncated: best.Count > limit,
             OverflowSeen: overflowSeen);
     }
 
@@ -148,7 +147,7 @@ public sealed class CandidateIndex
         return ((ulong)band << 56) | value; // band < 8, value < 2^width — 충돌 없음
     }
 
-    private sealed record PostingEntry(string VersionId, int FrameIndex, ulong Hash);
+    private readonly record struct PostingEntry(string VersionId, int FrameIndex, ulong Hash);
 
     private sealed class BandPosting
     {

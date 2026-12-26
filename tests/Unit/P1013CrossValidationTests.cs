@@ -27,6 +27,33 @@ public class P1013CrossValidationTests : IDisposable
         TestTemp.RemoveOwn(_root);
     }
 
+    [Fact]
+    public void PagesKeepInitialUpperBound()
+    {
+        N404LshTopKTests.Seed(_db, 2, 0);
+        using var cmd = _db.Connection.CreateCommand();
+        cmd.CommandText = """
+            WITH RECURSIVE nums(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM nums WHERE i<513)
+            INSERT INTO candidate_edges(edge_id,version_a,version_b,state)
+            SELECT i,'v-000','v-001','FINGERPRINT_CANDIDATE' FROM nums;
+            INSERT INTO candidate_edges(version_a,version_b,state) VALUES ('old','v-001','FINGERPRINT_CANDIDATE');
+            """;
+        cmd.ExecuteNonQuery();
+        var seen = new List<long>();
+        foreach (var pair in CrossValidationRunner.CandidatePairs(_db))
+        {
+            seen.Add(pair.EdgeId);
+            if (seen.Count != 512) continue;
+            cmd.CommandText = """
+                UPDATE candidate_edges SET state='VERIFIED' WHERE edge_id<=512;
+                INSERT INTO candidate_edges(version_a,version_b,state) VALUES ('v-000','v-001','FINGERPRINT_CANDIDATE');
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        Assert.Equal(Enumerable.Range(1,513).Select(x => (long)x), seen);
+        Assert.Equal(new long[] {513,515}, CrossValidationRunner.CandidatePairs(_db).Select(x => x.EdgeId));
+    }
+
     // ---- 순수 오디오 비교 단위 ----
 
     [Fact]

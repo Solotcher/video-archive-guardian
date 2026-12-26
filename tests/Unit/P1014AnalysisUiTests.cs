@@ -24,6 +24,14 @@ public class P1014AnalysisUiTests : IDisposable
         TestTemp.RemoveOwn(_root);
     }
 
+    [Fact]
+    public void LargeCount()
+    {
+        var report = SampleReport() with { FingerprintCandidates = 2147483648L, CrossConflicts = 2147483649L };
+        Assert.Equal(2147483648L, report.FingerprintCandidates);
+        Assert.Equal(2147483649L, report.CrossConflicts);
+    }
+
     private static AnalysisReport SampleReport() => new(
         Files: 3,
         ExactGroups: [new ExactGroupReport("a.mkv <-> b.mkv", ["a.mkv", "b.mkv"])],

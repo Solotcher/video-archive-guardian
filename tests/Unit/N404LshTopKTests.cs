@@ -30,6 +30,9 @@ public class N404LshTopKTests : IDisposable
 
     /// <summary>동일 해시 1프레임짜리 version N개 삽입 — 쿼리당 히트 = N-1(자기 제외).</summary>
     private void SeedIdenticalHashGroup(int versions, ulong hash)
+        => Seed(_db, versions, hash);
+
+    internal static void Seed(Database _db, int versions, ulong hash)
     {
         var modality = VisualFingerprinter.Modality;
         var algorithm = VisualFingerprinter.Algorithm;
